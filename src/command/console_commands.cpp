@@ -1,5 +1,5 @@
 #include "src/common.h"
-#include "interfaces/cs2admin/forwards.h"
+#include "src/forwards/forwards.h"
 #include "utils/chat_command.h"
 #include "utils/log.h"
 #include "src/config/config.h"

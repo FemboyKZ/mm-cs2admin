@@ -14,7 +14,7 @@
 #include "src/admin/admin_manager.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
-#include "interfaces/cs2admin/forwards.h"
+#include "src/forwards/forwards.h"
 #include "interfaces/cs2rockthevote/ics2rtv.h"
 #include "utils/maplist.h"
 #include "src/lang/translations.h"

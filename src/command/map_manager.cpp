@@ -516,6 +516,16 @@ void CS2AMapManager::Tick()
 			CS2A_ChatToAllT("%s could not be downloaded in time. Staying on the current map.", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
+		case mmu::workshop::PendingDownload::Status::SteamWaiting:
+			MMU_LOG_WARN("Workshop map '%s' (%s) waits for the server to reach Steam again.\n", m_pendingLabel.c_str(), m_pendingWorkshopId.c_str());
+			CS2A_ChatToAllT("The server lost its connection to Steam, %s will download once it is back.", m_pendingLabel.c_str());
+			break;
+		case mmu::workshop::PendingDownload::Status::SteamUnavailable:
+			MMU_LOG_WARN("Workshop map '%s' (%s) could not be downloaded, the server could not reach Steam.\n", m_pendingLabel.c_str(),
+						 m_pendingWorkshopId.c_str());
+			CS2A_ChatToAllT("%s could not be downloaded, the server has no connection to Steam. Staying on the current map.", m_pendingLabel.c_str());
+			ClearPendingChange();
+			break;
 		case mmu::workshop::PendingDownload::Status::Announce:
 			if (m_pending.Percent(percent))
 			{

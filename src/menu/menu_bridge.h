@@ -41,14 +41,14 @@ struct AdminMenuOptions
 	bool push = false;
 	// Stays up after a pick, the caller closes it.
 	bool keepOpen = false;
-	// Panorama only. Grid and Showcase show sections as tabs.
+	// Sections show as tabs.
 	MenuLayout layout = MenuLayout::List;
 	MenuTileSize tiles = MenuTileSize::Small;
 	// In a showcase, beside the box otherwise. An addon image class like "ct_logo".
 	std::string image;
-	// Page labels skip map prefixes like "kz_", to match CS2AMapManager::GetSortedMaps.
+	// Jump letters skip map prefixes like "kz_", to match CS2AMapManager::GetSortedMaps.
 	bool mapList = false;
-	// Behind the panorama refresh button, shows the menu again in place.
+	// Behind the refresh button, shows the menu again in place.
 	std::function<void(int slot)> rebuild;
 };
 
@@ -88,7 +88,7 @@ public:
 	void Resume(int slot);
 
 private:
-	bool Present(int slot, MenuHandle h, const Options &options);
+	bool Present(int slot, MenuSpec spec, const Options &options);
 
 	// While a refresh button's rebuild runs, its menu goes in place of the old one.
 	bool m_rebuilding[MAXPLAYERS + 1] = {};

@@ -1,7 +1,6 @@
 #ifndef _INCLUDE_CS2A_CONFIG_H_
 #define _INCLUDE_CS2A_CONFIG_H_
 
-#include "interfaces/cs2menus/menu_style.h"
 #include "utils/config_blocks.h"
 
 #include <string>
@@ -96,7 +95,7 @@ struct TagsCfg
 };
 
 // Only used when the mm-cs2menus plugin is loaded, no-arg targeting commands then open a picker instead of printing usage.
-struct MenuCfg : MenuStyleBlock
+struct MenuCfg
 {
 	// Comma-separated duration presets (minutes, 0 = permanent) for the ban/mute/gag/silence picker.
 	std::string durations = "30,60,180,1440,10080,0";

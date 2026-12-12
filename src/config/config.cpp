@@ -307,11 +307,7 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	}
 	else if (sec == "menu")
 	{
-		if (cfg->menu.ApplyKey(k, value))
-		{
-			// consumed
-		}
-		else if (k == "durations")
+		if (k == "durations")
 		{
 			cfg->menu.durations = value;
 		}
@@ -328,7 +324,7 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		known = false;
 	}
-	if (!known)
+	if (!known && !mmu::config::WarnRemovedMenuKey(section, key))
 	{
 		mmu::config::WarnUnknownKey(section, key);
 	}

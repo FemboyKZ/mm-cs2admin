@@ -2,6 +2,8 @@
 #include "utils/log.h"
 #include "src/config/config.h"
 
+#include <memory>
+
 AdminMenuBridge g_AdminMenus;
 
 // How long an admin menu stays on screen before timing out (seconds).
@@ -67,63 +69,36 @@ bool AdminMenuBridge::ShowMenu(int slot, const char *title, const std::vector<Ad
 	{
 		return false;
 	}
-
-	// Echo each item's info tag back to the caller so flow code doesn't track indices itself.
-	std::vector<std::string> infos;
-	infos.reserve(items.size());
-	for (const auto &item : items)
+	MenuSpec spec;
+	spec.title = title;
+	spec.layout = options.layout;
+	spec.tiles = options.tiles;
+	spec.image = options.image;
+	spec.indexDelimiter = options.mapList ? '_' : 0;
+	for (const AdminMenuItem &item : items)
 	{
-		infos.push_back(item.info);
-	}
-
-	MenuHandle h = m_menus->CreateMenu(g_CS2AConfig.menu.Type(), title,
-									   [onSelect, infos](MenuHandle, int s, int item)
-									   {
-										   if (onSelect && item >= 0 && item < static_cast<int>(infos.size()))
-										   {
-											   onSelect(s, item, infos[item]);
-										   }
-									   });
-	if (h == kInvalidMenuHandle)
-	{
-		return false;
-	}
-
-	const std::string *section = nullptr;
-	int pinned = -1;
-	for (const auto &item : items)
-	{
-		if (!item.section.empty() && (!section || *section != item.section))
+		MenuItem out;
+		out.id = item.info;
+		out.text = item.text;
+		out.sub = item.subtext;
+		out.section = item.section;
+		out.image = item.image;
+		out.disabled = item.disabled;
+		if (item.pinned && spec.pinned.empty())
 		{
-			m_menus->AddSection(h, item.section.c_str());
-			section = &item.section;
+			spec.pinned = item.info;
 		}
-		int added = m_menus->AddItem(h, item.text.c_str(), item.info.c_str(), item.disabled);
-		if (!item.image.empty())
+		spec.items.push_back(std::move(out));
+	}
+	// The caller gets each item's info tag back, so flow code doesn't track indices itself.
+	spec.onSelect = [onSelect](MenuHandle, int s, int item, const std::string &info)
+	{
+		if (onSelect)
 		{
-			m_menus->SetItemImage(h, added, item.image.c_str());
+			onSelect(s, item, info);
 		}
-		if (!item.subtext.empty())
-		{
-			m_menus->SetItemSubtext(h, added, item.subtext.c_str());
-		}
-		pinned = item.pinned && pinned < 0 ? added : pinned;
-	}
-	m_menus->SetMenuLayout(h, options.layout);
-	m_menus->SetMenuTileSize(h, options.tiles);
-	if (!options.image.empty())
-	{
-		m_menus->SetMenuImage(h, options.image.c_str());
-	}
-	if (pinned >= 0)
-	{
-		m_menus->SetMenuPinnedItem(h, pinned);
-	}
-	if (options.mapList)
-	{
-		m_menus.SetMapListStyle(h);
-	}
-	return Present(slot, h, options);
+	};
+	return Present(slot, std::move(spec), options);
 }
 
 bool AdminMenuBridge::ShowForm(int slot, const char *title, const std::vector<AdminFormField> &fields, const char *confirmText, ConfirmFn onConfirm,
@@ -133,61 +108,55 @@ bool AdminMenuBridge::ShowForm(int slot, const char *title, const std::vector<Ad
 	{
 		return false;
 	}
-
-	const int confirmItem = static_cast<int>(fields.size());
-	const int fieldCount = confirmItem;
-	// Only the Confirm row selects, fields change in place.
-	MenuHandle h = m_menus->CreateMenu(g_CS2AConfig.menu.Type(), title,
-									   [this, onConfirm, confirmItem, fieldCount](MenuHandle menu, int s, int item)
-									   {
-										   if (item != confirmItem || !onConfirm || !m_menus)
-										   {
-											   return;
-										   }
-										   std::vector<int> values;
-										   for (int f = 0; f < fieldCount; f++)
-										   {
-											   values.push_back(m_menus->GetItemValue(menu, f));
-										   }
-										   onConfirm(s, values);
-									   });
-	if (h == kInvalidMenuHandle)
-	{
-		return false;
-	}
-
+	MenuSpec spec;
+	spec.title = title;
+	// The fields change in place, the values kept here for the Confirm row.
+	auto values = std::make_shared<std::vector<int>>();
 	for (const AdminFormField &field : fields)
 	{
-		if (field.options.empty())
-		{
-			m_menus->AddToggle(h, field.text.c_str(), field.value != 0, "");
-			continue;
-		}
-		const std::vector<const char *> labels = CS2MenusClient::Labels(field.options);
-		m_menus->AddChoice(h, field.text.c_str(), labels.data(), static_cast<int>(labels.size()), field.value, "");
+		MenuItem out;
+		out.text = field.text;
+		out.kind = field.options.empty() ? MenuItemKind::Toggle : MenuItemKind::Choice;
+		out.options = field.options;
+		out.value = field.value;
+		values->push_back(field.value);
+		spec.items.push_back(std::move(out));
 	}
-	m_menus->AddItem(h, confirmText, "", false);
-	return Present(slot, h, options);
+	MenuItem confirm;
+	confirm.text = confirmText;
+	spec.items.push_back(std::move(confirm));
+	const int confirmItem = static_cast<int>(fields.size());
+	spec.onChange = [values](MenuHandle, int, int item, const std::string &, int value)
+	{
+		if (item >= 0 && item < static_cast<int>(values->size()))
+		{
+			(*values)[item] = value;
+		}
+	};
+	spec.onSelect = [onConfirm, values, confirmItem](MenuHandle, int s, int item, const std::string &)
+	{
+		if (item == confirmItem && onConfirm)
+		{
+			onConfirm(s, *values);
+		}
+	};
+	return Present(slot, std::move(spec), options);
 }
 
-bool AdminMenuBridge::Present(int slot, MenuHandle h, const Options &options)
+bool AdminMenuBridge::Present(int slot, MenuSpec spec, const Options &options)
 {
-	m_menus->SetExitButton(h, true);
-	m_menus->SetCloseOnSelect(h, !options.keepOpen);
-	g_CS2AConfig.menu.ApplyKeys(m_menus.Get(), h);
+	spec.keepOpen = options.keepOpen;
+	spec.duration = kMenuDuration;
 	if (options.rebuild)
 	{
 		std::function<void(int)> rebuild = options.rebuild;
-		m_menus->SetMenuRefreshCallback(h,
-										[this, rebuild](MenuHandle, int s)
-										{
-											m_rebuilding[s] = true;
-											rebuild(s);
-											m_rebuilding[s] = false;
-										});
+		spec.onRefresh = [this, rebuild](MenuHandle, int s)
+		{
+			m_rebuilding[s] = true;
+			rebuild(s);
+			m_rebuilding[s] = false;
+		};
 	}
-	const CS2MenusClient::Show how = m_rebuilding[slot] ? CS2MenusClient::Show::Replace
-									 : options.push     ? CS2MenusClient::Show::Push
-														: CS2MenusClient::Show::Display;
-	return m_menus.Present(slot, h, kMenuDuration, nullptr, how);
+	const MenuShow how = m_rebuilding[slot] ? MenuShow::Replace : options.push ? MenuShow::Push : MenuShow::Display;
+	return m_menus.Show(slot, std::move(spec), how) != kInvalidMenuHandle;
 }

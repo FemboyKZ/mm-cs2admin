@@ -10,22 +10,27 @@
 	"Usage: !adminpass <password>\n"
 	{
 		"en"	"Usage: !adminpass <password>\n"
+		"chi"	"用法: !adminpass <密码>\n"
 	}
 	"Steam has not confirmed your account yet. Try again in a moment.\n"
 	{
 		"en"	"{red}Steam has not confirmed your account yet. Try again in a moment.\n"
+		"chi"	"{red}Steam 还未确认你的账户。请稍后再试。\n"
 	}
 	"Type your admin password in chat, or cancel to stop.\n"
 	{
 		"en"	"Type your admin password in chat, or {green}cancel{default} to stop.\n"
+		"chi"	"在聊天中输入你的管理员密码，或输入 {green}cancel{default} 停止。\n"
 	}
 	"No admin rights were unlocked.\n"
 	{
 		"en"	"{red}No admin rights were unlocked.\n"
+		"chi"	"{red}没有解锁管理员权限。\n"
 	}
 	"Admin rights unlocked.\n"
 	{
 		"en"	"{green}Admin rights unlocked.\n"
+		"chi"	"{green}管理员权限已解锁。\n"
 	}
 	"You do not have permission to use this command.\n"
 	{
@@ -35,7 +40,7 @@
 	"Cannot target this player (higher immunity).\n"
 	{
 		"en"	"{red}Cannot target this player (higher immunity).\n"
-		"chi"	"{red}无法对此玩家生效（其拥有更高的权限）。\n"
+		"chi"	"{red}无法对此玩家生效(其拥有更高的权限)。\n"
 	}
 	"Invalid target.\n"
 	{
@@ -65,6 +70,7 @@
 	"This command is disabled on this server. Use the web panel instead.\n"
 	{
 		"en"	"{red}This command is disabled on this server. Use the web panel instead.\n"
+		"chi"	"{red}此命令在当前服务器上已禁用。请使用网页面板代替。\n"
 	}
 	"Database not connected.\n"
 	{
@@ -74,6 +80,7 @@
 	"Database not available.\n"
 	{
 		"en"	"{red}Database not available.\n"
+		"chi"	"{red}数据库不可用。\n"
 	}
 	"Query failed.\n"
 	{
@@ -85,19 +92,22 @@
 	"Unknown key %s=.\n"
 	{
 		"en"	"{red}Unknown key {default}%s={red}.\n"
+		"chi"	"{red}未知的键 {default}%s={red}.\n"
 	}
 	"Put %s after a key, like key=value.\n"
 	{
 		"en"	"{red}Put {default}%s{red} after a key, like key=value.\n"
+		"chi"	"{red}在键后放置 {default}%s{red}，例如 key=value.\n"
 	}
 	"A quote is left open.\n"
 	{
 		"en"	"{red}A quote is left open.\n"
+		"chi"	"{red}引号未闭合。\n"
 	}
 	"Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), m(onths). 0 = permanent.\n"
 	{
 		"en"	"{red}Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), m(onths). 0 = permanent.\n"
-		"chi"	"{red}无效的时长。请输入分钟数（如 30）或后缀：h(小时)、d(天)、w(周)、m(月)。0 为永久。\n"
+		"chi"	"{red}无效的时长。请输入分钟数(如 30)或后缀：h(小时)、d(天)、w(周)、m(月)。0 为永久。\n"
 	}
 
 	// General: target errors
@@ -124,6 +134,7 @@
 	"That number is a slot and also a player's name. Use #slot or &name."
 	{
 		"en"	"{red}That number is a slot and also a player's name. Use #slot or &name."
+		"chi"	"{red}该数字既是玩家位置号也是玩家的名称。请使用 #slot 或 &name。"
 	}
 	"Multiple players matched. Use a more specific target."
 	{
@@ -143,6 +154,7 @@
 	"No player with that SteamID is online."
 	{
 		"en"	"{red}No player with that SteamID is online."
+		"chi"	"{red}没有玩家使用该 SteamID 在线。"
 	}
 	"You are not in-game."
 	{
@@ -154,66 +166,82 @@
 	"permanent"
 	{
 		"en"	"permanent"
+		"chi"	"永久"
 	}
 	"session"
 	{
 		"en"	"session"
+		"chi"	"会话"
 	}
 	"%d minute"
 	{
 		"en"	"%d minute"
+		"chi"	"%d 分钟"
 	}
 	"%d minutes"
 	{
 		"en"	"%d minutes"
+		"chi"	"%d 分钟"
 	}
 	"%d hour"
 	{
 		"en"	"%d hour"
+		"chi"	"%d 小时"
 	}
 	"%d hours"
 	{
 		"en"	"%d hours"
+		"chi"	"%d 小时"
 	}
 	"%d day"
 	{
 		"en"	"%d day"
+		"chi"	"%d 天"
 	}
 	"%d days"
 	{
 		"en"	"%d days"
+		"chi"	"%d 天"
 	}
 	"%d week"
 	{
 		"en"	"%d week"
+		"chi"	"%d 周"
 	}
 	"%d weeks"
 	{
 		"en"	"%d weeks"
+		"chi"	"%d 周"
 	}
 	"%d month"
 	{
 		"en"	"%d month"
+		"chi"	"%d 月"
 	}
 	"%d months"
 	{
 		"en"	"%d months"
+		"chi"	"%d 月"
 	}
 	"%s left"
 	{
 		"en"	"%s left"
+		"chi"	"%s 后过期"
 	}
 	"%ds ago"
 	{
 		"en"	"%ds ago"
+		"chi"	"%d 秒前"
 	}
 	"%dm ago"
 	{
 		"en"	"%dm ago"
+		"chi"	"%d 分钟前"
 	}
 	"%dh ago"
 	{
 		"en"	"%dh ago"
+		"chi"	"%d 小时前"
 	}
 
 	// Bans: !ban, !addban, !unban and !banip
@@ -245,14 +273,17 @@
 	"You cannot ban yourself.\n"
 	{
 		"en"	"{red}You cannot ban yourself.\n"
+		"chi"	"{red}你不能封禁自己。\n"
 	}
 	"Bots cannot be banned.\n"
 	{
 		"en"	"{red}Bots cannot be banned.\n"
+		"chi"	"{red}机器人不能被封禁。\n"
 	}
 	"This command cannot target bots.\n"
 	{
 		"en"	"{red}This command cannot target bots.\n"
+		"chi"	"{red}此命令不能针对机器人。\n"
 	}
 	"%s banned %s (%d min). Reason: %s\n"
 	{
@@ -262,6 +293,7 @@
 	"%s permanently banned %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} permanently banned {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 被永久封禁了 {green}%s{default}。原因: %s\n"
 	}
 
 	// Bans: notices when a player connects
@@ -273,6 +305,7 @@
 	"[ADMIN] Visit %s for more information.\n"
 	{
 		"en"	"[ADMIN] Visit %s for more information.\n"
+		"chi"	"[ADMIN] 访问 %s 获取更多信息。\n"
 	}
 	"Player \"%s\" (%s) has %d ban(s), %d mute(s), %d gag(s) on record.\n"
 	{
@@ -304,6 +337,7 @@
 	"[ADMIN] You have been kicked. Reason: %s\n"
 	{
 		"en"	"[ADMIN] You have been kicked. Reason: %s\n"
+		"chi"	"你已被踢出服务器。原因: %s\n"
 	}
 	"%s kicked %s. Reason: %s\n"
 	{
@@ -360,22 +394,27 @@
 	"You cannot issue blocks longer than %s.\n"
 	{
 		"en"	"{red}You cannot issue blocks longer than {default}%s{red}.\n"
+		"chi"	"{red}你不能发出超过 {default}%s{red} 的封禁。\n"
 	}
 	"You cannot lift a block placed by an admin with higher immunity.\n"
 	{
 		"en"	"{red}You cannot lift a block placed by an admin with higher immunity.\n"
+		"chi"	"{red}你不能解除由免疫等级更高管理员的封禁。\n"
 	}
 	"%s is not muted.\n"
 	{
 		"en"	"%s{red} is not muted.\n"
+		"chi"	"%s{red} 没有被禁言。\n"
 	}
 	"%s is not gagged.\n"
 	{
 		"en"	"%s{red} is not gagged.\n"
+		"chi"	"%s{red} 没有被禁用语音。\n"
 	}
 	"%s is not muted or gagged.\n"
 	{
 		"en"	"%s{red} is not muted or gagged.\n"
+		"chi"	"%s{red} 没有被禁言或禁用语音。\n"
 	}
 
 	// Mute, gag and silence: told to the player
@@ -432,21 +471,24 @@
 	"You have been silenced for %d minutes. Reason: %s\n"
 	{
 		"en"	"{red}You have been silenced for {default}%d{red} minutes. Reason: {default}%s\n"
+		"chi"	"{red}你已被禁用语音 {default}%d{red} 分钟。原因: {default}%s\n"
 	}
 	"You have been permanently silenced. Reason: %s\n"
 	{
 		"en"	"{red}You have been permanently silenced. Reason: {default}%s\n"
+		"chi"	"{red}你已被永久禁用语音。原因: {default}%s\n"
 	}
 	"You have been unsilenced.\n"
 	{
 		"en"	"You have been unsilenced.\n"
+		"chi"	"你的语音禁用已被解除。\n"
 	}
 
 	// Mute, gag and silence: a block still running when the player connects
 	"You are muted (%d seconds remaining). Reason: %s\n"
 	{
 		"en"	"{red}You are muted ({default}%d{red} seconds remaining). Reason: {default}%s\n"
-		"chi"	"{red}你已被禁止使用语音（持续 {default}%d{red} 秒）。原因: {default}%s\n"
+		"chi"	"{red}你已被禁止使用语音(持续 {default}%d{red} 秒)。原因: {default}%s\n"
 	}
 	"You are permanently muted. Reason: %s\n"
 	{
@@ -456,7 +498,7 @@
 	"You are gagged (%d seconds remaining). Reason: %s\n"
 	{
 		"en"	"{red}You are gagged ({default}%d{red} seconds remaining). Reason: {default}%s\n"
-		"chi"	"{red}你已被禁言（持续 {default}%d{red} 秒）。原因: {default}%s\n"
+		"chi"	"{red}你已被禁言(持续 {default}%d{red} 秒)。原因: {default}%s\n"
 	}
 	"You are permanently gagged. Reason: %s\n"
 	{
@@ -473,6 +515,7 @@
 	"%s permanently muted %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} permanently muted {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 永久禁用了 {green}%s{default} 的语音。原因: %s\n"
 	}
 	"%s session-muted %s.\n"
 	{
@@ -492,6 +535,7 @@
 	"%s permanently gagged %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} permanently gagged {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 永久禁言了 {green}%s{default} 。原因: %s\n"
 	}
 	"%s session-gagged %s.\n"
 	{
@@ -506,14 +550,17 @@
 	"%s silenced %s (%d min). Reason: %s\n"
 	{
 		"en"	"{green}%s{default} silenced {green}%s{default} ({green}%d{default} min). Reason: %s\n"
+		"chi"	"{green}%s{default} 禁用了 {green}%s{default} 的语音 {green}%d{default} 分钟。原因: %s\n"
 	}
 	"%s permanently silenced %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} permanently silenced {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 永久禁用了 {green}%s{default} 的语音。原因: %s\n"
 	}
 	"%s unsilenced %s.\n"
 	{
 		"en"	"{green}%s{default} unsilenced {green}%s{default}.\n"
+		"chi"	"{green}%s{default} 解除了 {green}%s{default} 的语音禁用。\n"
 	}
 
 	// Chat flood protection
@@ -532,7 +579,7 @@
 	"Ban history for %s (last 10):\n"
 	{
 		"en"	"Ban history for {green}%s{default} (last 10):\n"
-		"chi"	"{green}%s{default} 的封禁历史记录（最近 10 条）：\n"
+		"chi"	"{green}%s{default} 的封禁历史记录(最近 10 条)：\n"
 	}
 	"  %-12s %-16s %-12s %-4s %s\n"
 	{
@@ -552,7 +599,7 @@
 	"Comm history for %s (last 10):\n"
 	{
 		"en"	"Comm history for {green}%s{default} (last 10):\n"
-		"chi"	"{green}%s{default} 的禁言历史记录（最近 10 条）：\n"
+		"chi"	"{green}%s{default} 的禁言历史记录(最近 10 条)：\n"
 	}
 	"  %-12s %-16s %-6s %-12s %-4s %s\n"
 	{
@@ -570,30 +617,37 @@
 	"Date"
 	{
 		"en"	"Date"
+		"chi"	"日期"
 	}
 	"Banned By"
 	{
 		"en"	"Banned By"
+		"chi"	"封禁者"
 	}
 	"Admin"
 	{
 		"en"	"Admin"
+		"chi"	"管理员"
 	}
 	"Type"
 	{
 		"en"	"Type"
+		"chi"	"类型"
 	}
 	"Length"
 	{
 		"en"	"Length"
+		"chi"	"时长"
 	}
 	"Reason"
 	{
 		"en"	"Reason"
+		"chi"	"原因"
 	}
 	"Unknown"
 	{
 		"en"	"Unknown"
+		"chi"	"未知"
 	}
 
 	// Comm status: !comms
@@ -699,6 +753,7 @@
 	"(no group)"
 	{
 		"en"	"(no group)"
+		"chi"	"(无组)"
 	}
 	"  No admins currently online.\n"
 	{
@@ -713,6 +768,7 @@
 	"%s is not an admin.\n"
 	{
 		"en"	"%s{red} is not an admin.\n"
+		"chi"	"%s{red} 不是管理员。\n"
 	}
 	"Recently Disconnected Players:\n"
 	{
@@ -844,72 +900,89 @@
 	"No map specified."
 	{
 		"en"	"{red}No map specified."
+		"chi"	"{red}未指定地图。"
 	}
 	"No map found matching '%s'."
 	{
 		"en"	"{red}No map found matching '{default}%s{red}'."
+		"chi"	"{red}未找到匹配 '{default}%s{red}' 的地图。"
 	}
 	"Multiple maps match '%s':"
 	{
 		"en"	"{red}Multiple maps match '{default}%s{red}':{default}"
+		"chi"	"{red}多个地图匹配 '{default}%s{red}':{default}"
 	}
 	"Engine not available."
 	{
 		"en"	"{red}Engine not available."
+		"chi"	"{red}引擎不可用。"
 	}
 	"Already working on '%s', try again once it is loaded."
 	{
 		"en"	"{red}Already working on '{default}%s{red}', try again once it is loaded."
+		"chi"	"{red}已在处理 '{default}%s{red}'，请在加载完成后重试。"
 	}
 	"Map '%s' is not installed on this server."
 	{
 		"en"	"{red}Map '{default}%s{red}' is not installed on this server."
+		"chi"	"{red}地图 '{default}%s{red}' 未在此服务器上安装。"
 	}
 	"Map '%s' is not installed and no download could be started."
 	{
 		"en"	"{red}Map '{default}%s{red}' is not installed and no download could be started."
+		"chi"	"{red}地图 '{default}%s{red}' 未安装且无法开始下载。"
 	}
 
 	// Maps: workshop downloads
 	"Downloading %s, the map will change once it finishes."
 	{
 		"en"	"Downloading {green}%s{default}, the map will change once it finishes."
+		"chi"	"正在下载 {green}%s{default}，下载完成后将换图。"
 	}
 	"Downloading %s... %d%%"
 	{
 		"en"	"Downloading {green}%s{default}... {green}%d%%"
+		"chi"	"正在下载 {green}%s{default}... {green}%d%%"
 	}
 	"%s could not be downloaded in time. Staying on the current map."
 	{
 		"en"	"%s{red} could not be downloaded in time. Staying on the current map."
+		"chi"	"%s{red} 无法在规定时间内下载。终止换图。"
 	}
 	"The server lost its connection to Steam, %s will download once it is back."
 	{
 		"en"	"The server lost its connection to Steam, {green}%s{default} will download once it is back."
+		"chi"	"服务器与 Steam 的连接已断开，{green}%s{default} 将在连接恢复后下载。"
 	}
 	"%s could not be downloaded, the server has no connection to Steam. Staying on the current map."
 	{
 		"en"	"%s{red} could not be downloaded, the server has no connection to Steam. Staying on the current map."
+		"chi"	"%s{red} 无法下载，服务器与 Steam 的连接已断开。终止换图。"
 	}
 	"%s could not be downloaded. Staying on the current map."
 	{
 		"en"	"%s{red} could not be downloaded. Staying on the current map."
+		"chi"	"%s{red} 无法下载。终止换图。"
 	}
 	"Workshop item %s was not found or is not a CS2 map."
 	{
 		"en"	"{red}Workshop item {default}%s{red} was not found or is not a CS2 map."
+		"chi"	"{red}工作坊项目 {default}%s{red} 未找到或不是 CS2 地图。"
 	}
 	"%s is not installed and no download could be started."
 	{
 		"en"	"%s{red} is not installed and no download could be started."
+		"chi"	"%s{red} 未安装且无法开始下载。"
 	}
 	"Map change to %s failed."
 	{
 		"en"	"{red}Map change to {default}%s{red} failed."
+		"chi"	"{red}地图更改为 {default}%s{red} 失败。"
 	}
 	"Vote skipped, the map is already changing to %s."
 	{
 		"en"	"Vote skipped, the map is already changing to {green}%s{default}."
+		"chi"	"投票被跳过，地图已在更改中 {green}%s{default}。"
 	}
 
 	// Server commands: !rcon, !execcfg, !entfire and !reloadadmins
@@ -946,18 +1019,22 @@
 	"Usage: !execcfg <file>\n"
 	{
 		"en"	"Usage: !execcfg <file>\n"
+		"chi"	"用法: !execcfg <文件>\n"
 	}
 	"Executed config %s.\n"
 	{
 		"en"	"Executed config {green}%s{default}.\n"
+		"chi"	"已执行配置: {green}%s{default}。\n"
 	}
 	"Invalid config file '%s'.\n"
 	{
 		"en"	"{red}Invalid config file '{default}%s{red}'.\n"
+		"chi"	"{red}无效的配置文件 '{default}%s{red}'。\n"
 	}
 	"Config not found: %s\n"
 	{
 		"en"	"{red}Config not found: {default}%s\n"
+		"chi"	"{red}配置文件未找到: {default}%s\n"
 	}
 	"Usage: !entfire <entity> input=<input> [value=<value>]\n"
 	{
@@ -972,6 +1049,7 @@
 	"Admin cache has been refreshed.\n"
 	{
 		"en"	"Admin cache has been refreshed.\n"
+		"chi"	"管理员缓存已刷新。\n"
 	}
 
 	// Items: !give and !strip
@@ -1059,154 +1137,190 @@
 	"Tags are unavailable while %s is loaded.\n"
 	{
 		"en"	"{red}Tags are unavailable while {default}%s{red} is loaded.\n"
+		"chi"	"{red}标签在 {default}%s{red} 加载时不可用。\n"
 	}
 
 	// Tags: the tag menu
 	"Choose your tag"
 	{
 		"en"	"Choose your tag"
+		"chi"	"选择你的称号"
 	}
 	"No tag"
 	{
 		"en"	"No tag"
+		"chi"	"无称号"
 	}
 	"current"
 	{
 		"en"	"current"
+		"chi"	"当前"
 	}
 
 	// Admin menu: chat lines around it
 	"The admin menu needs the mm-cs2menus plugin.\n"
 	{
 		"en"	"{red}The admin menu needs the mm-cs2menus plugin.\n"
+		"chi"	"{red}管理员菜单需要 mm-cs2menus 插件。\n"
 	}
 	"No menu durations configured. Check Menu > Durations in core.cfg\n"
 	{
 		"en"	"{red}No menu durations configured. Check Menu > Durations in core.cfg\n"
+		"chi"	"{red}未配置菜单持续时间。请检查 core.cfg 中的 Menu > Durations。\n"
 	}
 	"No configs listed. Add them to cfg/cs2admin/adminmenu_cfgs.txt\n"
 	{
 		"en"	"{red}No configs listed. Add them to cfg/cs2admin/adminmenu_cfgs.txt\n"
+		"chi"	"{red}未列出任何配置。请将它们添加到 cfg/cs2admin/adminmenu_cfgs.txt。\n"
 	}
 	"Type the reason in chat, or cancel to stop.\n"
 	{
 		"en"	"Type the reason in chat, or {green}cancel{default} to stop.\n"
+		"chi"	"在聊天中输入原因，或输入 {green}cancel{default} 停止。\n"
 	}
 	"Cancelled.\n"
 	{
 		"en"	"Cancelled.\n"
+		"chi"	"已取消。\n"
 	}
 
 	// Admin menu: title, categories and entries
 	"Admin Menu"
 	{
 		"en"	"Admin Menu"
+		"chi"	"管理员菜单"
 	}
 	"Player Commands"
 	{
 		"en"	"Player Commands"
+		"chi"	"玩家命令"
 	}
 	"Players"
 	{
 		"en"	"Players"
+		"chi"	"玩家"
 	}
 	"Ban"
 	{
 		"en"	"Ban"
+		"chi"	"封禁"
 	}
 	"Kick"
 	{
 		"en"	"Kick"
+		"chi"	"踢出"
 	}
 	"Slay"
 	{
 		"en"	"Slay"
+		"chi"	"处决"
 	}
 	"Gag / Mute"
 	{
 		"en"	"Gag / Mute"
+		"chi"	"禁言 / 静音"
 	}
 	"Who"
 	{
 		"en"	"Who"
+		"chi"	"是谁"
 	}
 	"Give Weapon"
 	{
 		"en"	"Give Weapon"
+		"chi"	"给予武器"
 	}
 	"Strip Weapons"
 	{
 		"en"	"Strip Weapons"
+		"chi"	"移除武器"
 	}
 	"Ban History"
 	{
 		"en"	"Ban History"
+		"chi"	"封禁历史"
 	}
 	"Comm History"
 	{
 		"en"	"Comm History"
+		"chi"	"沟通历史"
 	}
 	"Ban Disconnected"
 	{
 		"en"	"Ban Disconnected"
+		"chi"	"封禁断开连接"
 	}
 	"Server Commands"
 	{
 		"en"	"Server Commands"
+		"chi"	"服务器命令"
 	}
 	"Change Map"
 	{
 		"en"	"Change Map"
+		"chi"	"更换地图"
 	}
 	"Reload Admins"
 	{
 		"en"	"Reload Admins"
+		"chi"	"重新加载管理员"
 	}
 	"Execute Config"
 	{
 		"en"	"Execute Config"
+		"chi"	"执行配置"
 	}
 
 	// Admin menu: a player's page
 	"Punish"
 	{
 		"en"	"Punish"
+		"chi"	"惩罚"
 	}
 	"Chat"
 	{
 		"en"	"Chat"
+		"chi"	"聊天"
 	}
 	"Items"
 	{
 		"en"	"Items"
+		"chi"	"物品"
 	}
 	"Info"
 	{
 		"en"	"Info"
+		"chi"	"信息"
 	}
 	"Mute"
 	{
 		"en"	"Mute"
+		"chi"	"静音"
 	}
 	"Unmute"
 	{
 		"en"	"Unmute"
+		"chi"	"取消静音"
 	}
 	"Gag"
 	{
 		"en"	"Gag"
+		"chi"	"禁言"
 	}
 	"Ungag"
 	{
 		"en"	"Ungag"
+		"chi"	"取消禁言"
 	}
 	"Silence"
 	{
 		"en"	"Silence"
+		"chi"	"沉默"
 	}
 	"Unsilence"
 	{
 		"en"	"Unsilence"
+		"chi"	"取消沉默"
 	}
 
 	// Admin menu: picker titles
@@ -1214,68 +1328,84 @@
 	"%s: select player"
 	{
 		"en"	"%s: select player"
+		"chi"	"%s: 选择玩家"
 	}
 	"Strip"
 	{
 		"en"	"Strip"
+		"chi"	"移除"
 	}
 	"List Bans"
 	{
 		"en"	"List Bans"
+		"chi"	"列出封禁"
 	}
 	"List Comms"
 	{
 		"en"	"List Comms"
+		"chi"	"列出沟通"
 	}
 	"Add ban: select player"
 	{
 		"en"	"Add ban: select player"
+		"chi"	"添加封禁: 选择玩家"
 	}
 	"Gag / Mute: select player"
 	{
 		"en"	"Gag / Mute: select player"
+		"chi"	"禁言 / 静音: 选择玩家"
 	}
 	"Give: select player"
 	{
 		"en"	"Give: select player"
+		"chi"	"给予: 选择玩家"
 	}
 	"Give: select weapon"
 	{
 		"en"	"Give: select weapon"
+		"chi"	"给予: 选择武器"
 	}
 	"Matching Maps"
 	{
 		"en"	"Matching Maps"
+		"chi"	"匹配地图"
 	}
 
 	// Admin menu: the player list
 	"Counter-Terrorists"
 	{
 		"en"	"Counter-Terrorists"
+		"chi"	"反恐精英"
 	}
 	"Terrorists"
 	{
 		"en"	"Terrorists"
+		"chi"	"恐怖分子"
 	}
 	"Spectators"
 	{
 		"en"	"Spectators"
+		"chi"	"旁观者"
 	}
 	"Unassigned"
 	{
 		"en"	"Unassigned"
+		"chi"	"未分配"
 	}
 	"Dead"
 	{
 		"en"	"Dead"
+		"chi"	"已死亡"
 	}
 	"mute %s"
 	{
 		"en"	"mute %s"
+		"chi"	"静音 %s"
 	}
 	"gag %s"
 	{
 		"en"	"gag %s"
+		"chi"	"禁言 %s"
 	}
 
 	// Admin menu: the punish form
@@ -1283,39 +1413,48 @@
 	"Duration"
 	{
 		"en"	"Duration"
+		"chi"	"持续时间"
 	}
 	"Other"
 	{
 		"en"	"Other"
+		"chi"	"其他"
 	}
 
 	// Admin menu: weapon categories
 	"Pistols"
 	{
 		"en"	"Pistols"
+		"chi"	"手枪"
 	}
 	"Rifles"
 	{
 		"en"	"Rifles"
+		"chi"	"步枪"
 	}
 	"Snipers"
 	{
 		"en"	"Snipers"
+		"chi"	"狙击枪"
 	}
 	"SMGs"
 	{
 		"en"	"SMGs"
+		"chi"	"冲锋枪"
 	}
 	"Heavy"
 	{
 		"en"	"Heavy"
+		"chi"	"重型武器"
 	}
 	"Grenades"
 	{
 		"en"	"Grenades"
+		"chi"	"手榴弹"
 	}
 	"Equipment"
 	{
 		"en"	"Equipment"
+		"chi"	"装备"
 	}
 }

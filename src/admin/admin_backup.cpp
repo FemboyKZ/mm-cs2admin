@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -86,8 +87,9 @@ void CS2AAdminManager::SaveBackup() const
 	}
 
 	// Via rename, so a crash mid-write can't leave a truncated backup.
-	std::remove(path.c_str());
-	if (std::rename(tmpPath.c_str(), path.c_str()) != 0)
+	std::error_code ec;
+	std::filesystem::rename(tmpPath, path, ec);
+	if (ec)
 	{
 		MMU_LOG_WARN("Could not replace admin backup %s\n", path.c_str());
 	}
@@ -135,7 +137,6 @@ bool CS2AAdminManager::LoadBackup()
 			{
 				group.immunity = immunity;
 			}
-			m_loadingGroupIdToName[group.id] = group.name;
 		}
 		else if (kind == "gover" && fields.size() >= 4)
 		{
@@ -158,7 +159,6 @@ bool CS2AAdminManager::LoadBackup()
 			entry.flags = FlagsFromString(fields[3].c_str());
 			entry.immunity = std::atoi(fields[4].c_str());
 			entry.name = fields[5];
-			entry.fromDatabase = true;
 			for (size_t i = 6; i < fields.size(); i++)
 			{
 				AddGroup(entry.groups, fields[i]);

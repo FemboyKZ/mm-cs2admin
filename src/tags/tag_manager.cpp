@@ -246,7 +246,7 @@ void CS2ATagManager::LoadTags()
 bool CS2ATagManager::PlayerMatches(int slot, const TagDef &tag) const
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player || !player->connected)
+	if (!player)
 	{
 		return false;
 	}
@@ -430,7 +430,7 @@ void CS2ATagManager::ApplyClanTag(int slot)
 	}
 
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player || !player->connected || player->fakePlayer)
+	if (!player || player->fakePlayer)
 	{
 		return;
 	}
@@ -574,31 +574,29 @@ void CS2ATagManager::EnsureSchema()
 	}
 
 	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-	char query[1024];
+	std::string query;
 
 	// Ours rather than SBPP's, so it has to be created on both backends.
 	if (g_CS2ADatabase.IsSQLite())
 	{
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
-				 "steamid64 INTEGER PRIMARY KEY, "
-				 "tag_id TEXT NOT NULL DEFAULT '', "
-				 "disabled INTEGER NOT NULL DEFAULT 0"
-				 ")",
-				 prefix);
+		query = str::Format("CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
+							"steamid64 INTEGER PRIMARY KEY, "
+							"tag_id TEXT NOT NULL DEFAULT '', "
+							"disabled INTEGER NOT NULL DEFAULT 0"
+							")",
+							prefix);
 	}
 	else
 	{
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
-				 "steamid64 BIGINT UNSIGNED NOT NULL PRIMARY KEY, "
-				 "tag_id VARCHAR(64) NOT NULL DEFAULT '', "
-				 "disabled TINYINT NOT NULL DEFAULT 0"
-				 ")",
-				 prefix);
+		query = str::Format("CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
+							"steamid64 BIGINT UNSIGNED NOT NULL PRIMARY KEY, "
+							"tag_id VARCHAR(64) NOT NULL DEFAULT '', "
+							"disabled TINYINT NOT NULL DEFAULT 0"
+							") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+							prefix);
 	}
 
-	g_CS2ADatabase.Query(query, [](ISQLQuery *) {});
+	g_CS2ADatabase.Query(query.c_str(), nullptr);
 }
 
 void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
@@ -645,7 +643,7 @@ void CS2ATagManager::ApplyLoadedPref(int slot, const char *tagId, bool disabled)
 void CS2ATagManager::SavePlayerPref(int slot)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player || !player->connected || player->fakePlayer || player->steamid64 == 0)
+	if (!player || player->fakePlayer || player->steamid64 == 0)
 	{
 		return;
 	}
@@ -659,21 +657,19 @@ void CS2ATagManager::SavePlayerPref(int slot)
 	const char *prefix = g_CS2AConfig.database.prefix.c_str();
 	std::string escapedId = g_CS2ADatabase.Escape(m_selected[slot].c_str());
 
-	char query[1024];
+	std::string query;
 	if (g_CS2ADatabase.IsSQLite())
 	{
-		snprintf(query, sizeof(query),
-				 "INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
-				 "ON CONFLICT(steamid64) DO UPDATE SET tag_id = excluded.tag_id, disabled = excluded.disabled",
-				 prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
+		query = str::Format("INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
+							"ON CONFLICT(steamid64) DO UPDATE SET tag_id = excluded.tag_id, disabled = excluded.disabled",
+							prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
 	}
 	else
 	{
-		snprintf(query, sizeof(query),
-				 "INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
-				 "ON DUPLICATE KEY UPDATE tag_id = VALUES(tag_id), disabled = VALUES(disabled)",
-				 prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
+		query = str::Format("INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
+							"ON DUPLICATE KEY UPDATE tag_id = VALUES(tag_id), disabled = VALUES(disabled)",
+							prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
 	}
 
-	g_CS2ADatabase.Query(query, nullptr);
+	g_CS2ADatabase.Query(query.c_str(), nullptr);
 }

@@ -74,7 +74,7 @@ extern CS2APlayerManager g_CS2APlayerManager;
 std::string CS2A_AdminAidSql(int adminSlot);
 
 // Shared utility: get admin's IP for DB logging (returns "" for console)
-std::string GetAdminIP(int adminSlot);
+std::string CS2A_GetAdminIP(int adminSlot);
 
 // Target result: a list of matched player slots.
 struct TargetResult
@@ -91,5 +91,6 @@ TargetResult CS2A_FindTargets(int callerSlot, const char *pattern);
 int CS2A_FindTarget(int callerSlot, const char *pattern);
 // CS2A_FindTarget without the error reply.
 int CS2A_ResolveTarget(const char *pattern);
+void CS2A_ReplyTargetError(int callerSlot, const std::string &error);
 
 #endif // _INCLUDE_CS2A_PLAYER_MANAGER_H_

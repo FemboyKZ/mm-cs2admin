@@ -1,5 +1,6 @@
 #include "admin_manager.h"
 #include "utils/log.h"
+#include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
@@ -56,11 +57,10 @@ std::string CS2AAdminManager::OverrideKeyForType(const char *type, const char *n
 void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onComplete)
 {
 	std::string prefix = g_CS2AConfig.database.prefix;
-	char query[512];
-	snprintf(query, sizeof(query), "SELECT id, name, flags, immunity FROM %s_srvgroups ORDER BY id", prefix.c_str());
+	const std::string query = str::Format("SELECT id, name, flags, immunity FROM %s_srvgroups ORDER BY id", prefix.c_str());
 
 	RunLoadQuery(
-		generation, query, "admin groups",
+		generation, query.c_str(), "admin groups",
 		[this](ISQLQuery *result)
 		{
 			int count = 0;
@@ -104,15 +104,13 @@ void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onC
 void CS2AAdminManager::LoadGroupOverrides(uint32_t generation, std::function<void()> onComplete)
 {
 	std::string prefix = g_CS2AConfig.database.prefix;
-	char query[512];
-	snprintf(query, sizeof(query),
-			 "SELECT so.group_id, so.type, so.name, so.access "
-			 "FROM %s_srvgroups_overrides so "
-			 "ORDER BY so.group_id",
-			 prefix.c_str());
+	const std::string query = str::Format("SELECT so.group_id, so.type, so.name, so.access "
+										  "FROM %s_srvgroups_overrides so "
+										  "ORDER BY so.group_id",
+										  prefix.c_str());
 
 	RunLoadQuery(
-		generation, query, "group overrides",
+		generation, query.c_str(), "group overrides",
 		[this](ISQLQuery *result)
 		{
 			int count = 0;
@@ -160,11 +158,10 @@ void CS2AAdminManager::LoadGroupOverrides(uint32_t generation, std::function<voi
 void CS2AAdminManager::LoadGlobalOverrides(uint32_t generation, std::function<void()> onComplete)
 {
 	std::string prefix = g_CS2AConfig.database.prefix;
-	char query[512];
-	snprintf(query, sizeof(query), "SELECT type, name, flags FROM %s_overrides ORDER BY id", prefix.c_str());
+	const std::string query = str::Format("SELECT type, name, flags FROM %s_overrides ORDER BY id", prefix.c_str());
 
 	RunLoadQuery(
-		generation, query, "global overrides",
+		generation, query.c_str(), "global overrides",
 		[this](ISQLQuery *result)
 		{
 			int count = 0;
@@ -198,15 +195,14 @@ void CS2AAdminManager::LoadGlobalOverrides(uint32_t generation, std::function<vo
 void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void()> onComplete)
 {
 	std::string prefix = g_CS2AConfig.database.prefix;
-	char query[2048];
+	std::string query;
 
 	if (g_CS2ADatabase.IsSQLite())
 	{
 		// Standalone SQLite mode: load ALL admins directly
-		snprintf(query, sizeof(query),
-				 "SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
-				 "FROM %s_admins AS a",
-				 prefix.c_str());
+		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
+							"FROM %s_admins AS a",
+							prefix.c_str());
 	}
 	else if (g_CS2AConfig.general.serverId == -1)
 	{
@@ -224,41 +220,39 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 		}
 		const std::string escapedIP = g_CS2ADatabase.Escape(ipStr.c_str());
 
-		snprintf(query, sizeof(query),
-				 "SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
-				 "FROM %s_admins_servers_groups AS asg "
-				 "LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
-				 "WHERE (server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1) "
-				 "OR srv_group_id IN (SELECT group_id FROM %s_servers_groups "
-				 "WHERE server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1))) "
-				 "%s"
-				 "GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
-				 prefix.c_str(), prefix.c_str(), prefix.c_str(), escapedIP.c_str(), hostport, prefix.c_str(), prefix.c_str(), escapedIP.c_str(),
-				 hostport, g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
+		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
+							"FROM %s_admins_servers_groups AS asg "
+							"LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
+							"WHERE (server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1) "
+							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups "
+							"WHERE server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1))) "
+							"%s"
+							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
+							prefix.c_str(), prefix.c_str(), prefix.c_str(), escapedIP.c_str(), hostport, prefix.c_str(), prefix.c_str(),
+							escapedIP.c_str(), hostport,
+							g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
 	}
 	else
 	{
-		snprintf(query, sizeof(query),
-				 "SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
-				 "FROM %s_admins_servers_groups AS asg "
-				 "LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
-				 "WHERE (server_id = %d "
-				 "OR srv_group_id IN (SELECT group_id FROM %s_servers_groups WHERE server_id = %d)) "
-				 "%s"
-				 "GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
-				 prefix.c_str(), prefix.c_str(), g_CS2AConfig.general.serverId, prefix.c_str(), g_CS2AConfig.general.serverId,
-				 g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
+		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
+							"FROM %s_admins_servers_groups AS asg "
+							"LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
+							"WHERE (server_id = %d "
+							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups WHERE server_id = %d)) "
+							"%s"
+							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
+							prefix.c_str(), prefix.c_str(), g_CS2AConfig.general.serverId, prefix.c_str(), g_CS2AConfig.general.serverId,
+							g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
 	}
 
 	RunLoadQuery(
-		generation, query, "admins",
+		generation, query.c_str(), "admins",
 		[this](ISQLQuery *result)
 		{
 			mmu::sql::ForEachRow(result,
 								 [&](ISQLResult *rs)
 								 {
 									 AdminEntry entry;
-									 entry.fromDatabase = true;
 									 entry.adminId = rs->GetInt(0);
 
 									 const char *authid = rs->GetString(1);
@@ -325,7 +319,7 @@ void CS2AAdminManager::LoadDatabaseAdmins(uint32_t generation, std::function<voi
 		if (m_loadingDbFailed)
 		{
 			MMU_LOG_WARN("Admin reload could not read the database, keeping the admins already loaded.\n");
-			RestoreLastDbData();
+			UseLastGoodDbData();
 		}
 		// Before the commit merges the flat files in, the backup is DB data only.
 		else if (g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsConnected())

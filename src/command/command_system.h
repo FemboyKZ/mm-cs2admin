@@ -27,8 +27,9 @@ public:
 	// Triggered by !ban, /ban, !mute, /mute etc. in chat.
 	// group and defaultFlag feed CanPlayerUseCommand, which runs before the callback does.
 	// Args that don't parse against `keys` get an error and `usage` instead of the callback.
+	// A `hidden` command's line never reaches chat, for passwords.
 	void RegisterCommand(const char *name, const char *group, uint32_t defaultFlag, mmu::ArgSpec keys, const char *usage,
-						 ChatCommandCallback callback);
+						 ChatCommandCallback callback, bool hidden = false);
 
 	// Register mm_ server console commands mirroring all chat commands.
 	// Call once after RegisterBuiltinCommands().
@@ -91,6 +92,7 @@ private:
 		mmu::ArgSpec keys;
 		const char *usage;
 		ChatCommandCallback callback;
+		bool hidden;
 	};
 
 	bool CanUse(int slot, const std::string &name, const Command &command) const;

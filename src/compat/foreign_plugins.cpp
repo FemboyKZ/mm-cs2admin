@@ -30,6 +30,13 @@ namespace
 		return g_pICvar && g_pICvar->FindConVar(kCs2kzProbeConVar).IsValidRef();
 	}
 
+	bool PluginFileHas(PluginId id, const char *name)
+	{
+		auto *plugins = static_cast<SourceMM::ISmmPluginManager *>(g_SMAPI->MetaFactory(MMIFACE_PLMANAGER, nullptr, nullptr));
+		const char *file = nullptr;
+		return plugins && plugins->Query(id, &file, nullptr, nullptr) && file && strstr(file, name);
+	}
+
 	struct ChatOptionSearch
 	{
 		bool found = false;
@@ -113,7 +120,9 @@ void CS2AForeignPlugins::Refresh(PluginId unloading)
 	bool usable = iface && ret == META_IFACE_OK && (unloading == 0 || id != unloading);
 	m_cs2kz = usable ? static_cast<ICS2KZ *>(iface) : nullptr;
 
-	if (Cs2kzLoaded())
+	// cs2kz's convars are still registered while it unloads.
+	const bool cs2kzUnloading = unloading != 0 && (id == unloading || PluginFileHas(unloading, "cs2kz"));
+	if (!cs2kzUnloading && Cs2kzLoaded())
 	{
 		if (Cs2kzOverridesChat())
 		{

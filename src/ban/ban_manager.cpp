@@ -82,7 +82,7 @@ void CS2ABanManager::RunFrame()
 	}
 }
 
-void CS2ABanManager::VerifyBan(int slot, uint64_t steamid64, const char *ip, std::function<void(bool banned, const std::string &reason)> callback)
+void CS2ABanManager::VerifyBan(uint64_t steamid64, const char *ip, std::function<void(bool banned, const std::string &reason)> callback)
 {
 	const std::string ownSuffix = SteamID64ToSuffix(steamid64);
 	long long now = (long long)std::time(nullptr);
@@ -144,11 +144,11 @@ void CS2ABanManager::VerifyBan(int slot, uint64_t steamid64, const char *ip, std
 
 void CS2ABanManager::EnforceBan(int slot, uint64_t steamid64, const char *ip, std::function<void()> onClear)
 {
-	VerifyBan(slot, steamid64, ip,
+	VerifyBan(steamid64, ip,
 			  [slot, steamid64, onClear](bool banned, const std::string &reason)
 			  {
 				  PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-				  if (!p || !p->connected || p->steamid64 != steamid64)
+				  if (!p || p->steamid64 != steamid64)
 				  {
 					  return;
 				  }
@@ -166,6 +166,17 @@ void CS2ABanManager::EnforceBan(int slot, uint64_t steamid64, const char *ip, st
 			  });
 }
 
+// Lengths are stored in seconds.
+static bool ValidBanLength(int minutes)
+{
+	if (minutes < 0 || minutes > INT_MAX / 60)
+	{
+		MMU_LOG_WARN("Ban length %d min is out of range, ban not added.\n", minutes);
+		return false;
+	}
+	return true;
+}
+
 bool CS2ABanManager::BanPlayer(int targetSlot, int time, const char *reason, int adminSlot)
 {
 	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
@@ -176,7 +187,7 @@ bool CS2ABanManager::BanPlayer(int targetSlot, int time, const char *reason, int
 	}
 
 	// A bot has no real SteamID or IP.
-	if (target->fakePlayer)
+	if (target->fakePlayer || !ValidBanLength(time))
 	{
 		return false;
 	}
@@ -195,6 +206,7 @@ bool CS2ABanManager::BanPlayer(int targetSlot, int time, const char *reason, int
 
 	// Capture player info before the kick, DisconnectClient triggers
 	// Hook_ClientDisconnect synchronously which resets the PlayerInfo.
+	const CS2ADiscord::Subject subject = CS2ADiscord::Capture(adminSlot, targetSlot);
 	std::string targetName = target->name;
 	std::string targetAuth = target->authid;
 	std::string targetIP = target->ip;
@@ -221,6 +233,7 @@ bool CS2ABanManager::BanPlayer(int targetSlot, int time, const char *reason, int
 
 	g_pEngine->DisconnectClient(CPlayerSlot(targetSlot), NETWORK_DISCONNECT_KICKED_CONVICTEDACCOUNT);
 	MMU_LOG_INFO("Banned player \"%s\" (%s) for %d min. Reason: %s\n", targetName.c_str(), targetAuth.c_str(), time, reason ? reason : "No reason");
+	g_CS2ADiscord.NotifyOnPlayer("Ban", subject, reason, time);
 	return true;
 }
 
@@ -229,6 +242,10 @@ bool CS2ABanManager::AddBan(const char *authid, int time, const char *reason, in
 	if (!g_CS2ADatabase.IsInitialized() || !authid)
 	{
 		MMU_LOG_WARN("Cannot insert ban: no database configured.\n");
+		return false;
+	}
+	if (!ValidBanLength(time))
+	{
 		return false;
 	}
 
@@ -242,14 +259,19 @@ bool CS2ABanManager::AddBan(const char *authid, int time, const char *reason, in
 	CS2A_LogAction(adminSlot, str::Format("Added offline ban for %s (%d min). Reason: %s", authid, time, reason ? reason : "No reason").c_str());
 
 	MMU_LOG_INFO("Added ban for %s, %d min. Reason: %s\n", authid, time, reason ? reason : "No reason");
+	g_CS2ADiscord.NotifyOnText(adminSlot, "AddBan", authid, reason, time);
 	return true;
 }
 
 bool CS2ABanManager::BanIP(const char *ip, int time, const char *reason, int adminSlot)
 {
-	if (!g_CS2ADatabase.IsInitialized())
+	if (!g_CS2ADatabase.IsInitialized() || !ip)
 	{
 		MMU_LOG_WARN("Cannot insert IP ban: no database configured.\n");
+		return false;
+	}
+	if (!ValidBanLength(time))
+	{
 		return false;
 	}
 
@@ -261,6 +283,7 @@ bool CS2ABanManager::BanIP(const char *ip, int time, const char *reason, int adm
 	InsertBan(ip, "", "", time, reason, adminSlot);
 
 	CS2A_LogAction(adminSlot, str::Format("Banned IP %s for %d min. Reason: %s", ip, time, reason ? reason : "No reason").c_str());
+	g_CS2ADiscord.NotifyOnText(adminSlot, "BanIP", ip, reason, time);
 
 	// Anyone already on that IP would otherwise stay until they reconnect.
 	// Collected first, since DisconnectClient resets the PlayerInfo synchronously.
@@ -299,7 +322,7 @@ void CS2ABanManager::InsertBan(const char *ip, const char *authid, const char *n
 		"VALUES ('%s', '%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %d, ' ', %d)",
 		g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(ip ? ip : "").c_str(), g_CS2ADatabase.Escape(authid ? authid : "").c_str(),
 		g_CS2ADatabase.Escape(name ? name : "").c_str(), now, now + lengthSec, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(),
-		CS2A_AdminAidSql(adminSlot).c_str(), g_CS2ADatabase.Escape(GetAdminIP(adminSlot).c_str()).c_str(), CS2A_RowServerId(), ipBan ? 1 : 0);
+		CS2A_AdminAidSql(adminSlot).c_str(), g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_RowServerId(), ipBan ? 1 : 0);
 
 	// Otherwise the kicked player walks straight back in.
 	PendingBan ban;
@@ -336,6 +359,7 @@ bool CS2ABanManager::Unban(const char *authid, int adminSlot)
 		m_pendingBans.end());
 
 	g_CS2AOfflineQueue.Submit(query, nullptr, "unban\t" + rawSuffix);
+	g_CS2ADiscord.NotifyOnText(adminSlot, "Unban", authid);
 	return true;
 }
 
@@ -360,13 +384,14 @@ bool CS2ABanManager::UnbanIP(const char *ip, int adminSlot)
 						m_pendingBans.end());
 
 	g_CS2AOfflineQueue.Submit(query, nullptr, std::string("unbanip\t") + ip);
+	g_CS2ADiscord.NotifyOnText(adminSlot, "Unban IP", ip);
 	return true;
 }
 
 bool CS2ABanManager::KickPlayer(int targetSlot, int adminSlot, const char *reason)
 {
 	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target || !target->connected)
+	if (!target)
 	{
 		return false;
 	}
@@ -379,7 +404,9 @@ bool CS2ABanManager::KickPlayer(int targetSlot, int adminSlot, const char *reaso
 	CS2A_ChatToAllT("%s kicked %s. Reason: %s\n", g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), target->name.c_str(), why);
 	CS2A_LogAction(adminSlot, (std::string("Kicked ") + target->name + ": " + why).c_str());
 	CS2A_PrintToClientT(targetSlot, "[ADMIN] You have been kicked. Reason: %s\n", why);
+	const CS2ADiscord::Subject subject = CS2ADiscord::Capture(adminSlot, targetSlot);
 	g_pEngine->DisconnectClient(CPlayerSlot(targetSlot), NETWORK_DISCONNECT_KICKED);
+	g_CS2ADiscord.NotifyOnPlayer("Kick", subject, why);
 	return true;
 }
 
@@ -433,7 +460,7 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 	std::string typeFilter;
 	if (g_CS2AConfig.sleuth.banType == 1)
 	{
-		typeFilter = " AND length = 0";
+		typeFilter = " AND length = '0'";
 	}
 
 	// Other accounts' SteamID bans only.
@@ -462,7 +489,7 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 							 }
 
 							 PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-							 if (!player || !player->connected || player->steamid64 != steamid64)
+							 if (!player || player->steamid64 != steamid64)
 							 {
 								 return;
 							 }
@@ -476,9 +503,11 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 								 return;
 							 }
 
+							 const std::string reason = str::Format("Sleuth auto-ban: %d matching IP ban(s)", count);
 							 if (action == 5)
 							 {
 								 MMU_LOG_INFO("Sleuth: kicking \"%s\" - %d IP bans found.\n", player->name.c_str(), count);
+								 CS2A_PrintToClientT(slot, "[ADMIN] You have been kicked. Reason: %s\n", reason.c_str());
 								 g_pEngine->DisconnectClient(CPlayerSlot(slot), NETWORK_DISCONNECT_KICKED_CONVICTEDACCOUNT);
 								 return;
 							 }
@@ -497,7 +526,6 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 								 banTime = (originalLength / 60) * 2; // double
 							 }
 
-							 const std::string reason = str::Format("Sleuth auto-ban: %d matching IP ban(s)", count);
 							 const std::string name = player->name;
 							 const std::string authid = player->authid;
 							 if (!g_CS2ABanManager.BanPlayer(slot, banTime, reason.c_str(), -1))
@@ -505,67 +533,6 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 								 return;
 							 }
 							 CS2A_ChatToAdminsT("Sleuth auto-banned \"%s\" (%s) - %d IP ban(s) found.\n", name.c_str(), authid.c_str(), count);
-							 g_CS2ADiscord.NotifyAdminAction("Sleuth", "Ban", name.c_str(), reason.c_str(), banTime, 0, steamid64);
-						 });
-}
-
-// The caller's slot can change hands while a list query is in flight, and the output would then go to whoever took it.
-// The server console (slot -1) always prints.
-static bool CallerStillThere(int callerSlot, uint64_t callerSteamid64)
-{
-	if (callerSlot < 0)
-	{
-		return true;
-	}
-	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
-	return caller && caller->steamid64 == callerSteamid64;
-}
-
-static uint64_t CallerSteamID(int callerSlot)
-{
-	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
-	return caller ? caller->steamid64 : 0;
-}
-
-// UTC, since the server's local zone means nothing to an admin elsewhere.
-std::string CS2A_FormatDate(long long unixTime)
-{
-	time_t t = static_cast<time_t>(unixTime);
-	const std::tm *tm = std::gmtime(&t);
-	char buf[16];
-	if (!tm || !std::strftime(buf, sizeof(buf), "%Y-%m-%d", tm))
-	{
-		return "?";
-	}
-	return buf;
-}
-
-// Rows store the length in seconds.
-std::string CS2A_FormatLength(int slot, int seconds)
-{
-	return seconds == 0 ? CS2A_Translate(slot, "permanent") : CS2A_FormatDuration(slot, seconds / 60 > 0 ? seconds / 60 : 1);
-}
-
-void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void(ISQLQuery *result)> print)
-{
-	if (!g_CS2ADatabase.IsConnected())
-	{
-		CS2A_ReplyToCommandT(callerSlot, "Database not connected.\n");
-		return;
-	}
-	g_CS2ADatabase.Query(query.c_str(),
-						 [callerSlot, callerId = CallerSteamID(callerSlot), print](ISQLQuery *result)
-						 {
-							 if (!CallerStillThere(callerSlot, callerId))
-							 {
-								 return;
-							 }
-							 if (!result)
-							 {
-								 CS2A_ReplyToCommandT(callerSlot, "Query failed.\n");
-								 return;
-							 }
-							 print(result);
 						 });
 }
 
@@ -580,38 +547,30 @@ void CS2ABanManager::ListBans(int callerSlot, const char *authid)
 									"WHERE %s ORDER BY b.created DESC LIMIT 10",
 									prefix, prefix, CS2ADatabase::AuthMatch("b.authid", suffix).c_str());
 
-	CS2A_ListHistory(callerSlot, query,
-					 [callerSlot, authid = std::string(authid)](ISQLQuery *result)
-					 {
-						 const long long now = (long long)std::time(nullptr);
-						 bool header = false;
-						 mmu::sql::ForEachRow(
-							 result,
-							 [&](ISQLResult *rs)
-							 {
-								 if (!header)
-								 {
-									 header = true;
-									 CS2A_ReplyToCommandT(callerSlot, "Ban history for %s (last 10):\n", authid.c_str());
-									 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-12s %-4s %s\n", CS2A_Translate(callerSlot, "Date").c_str(),
-														  CS2A_Translate(callerSlot, "Banned By").c_str(),
-														  CS2A_Translate(callerSlot, "Length").c_str(), "R",
-														  CS2A_Translate(callerSlot, "Reason").c_str());
-								 }
-								 const char *admin = rs->GetString(1);
-								 const int length = rs->GetInt(2);
-								 const char *removeType = rs->GetString(4);
-								 const char *reason = rs->GetString(5);
-								 // E for a ban that ran out, as SourceBans marks it.
-								 const char *status = (removeType && *removeType) ? removeType : (length != 0 && rs->GetInt64(3) <= now) ? "E" : " ";
+	const std::string who = authid;
+	CS2A_ListHistory(
+		callerSlot, query,
+		[callerSlot, who]()
+		{
+			CS2A_ReplyToCommandT(callerSlot, "Ban history for %s (last 10):\n", who.c_str());
+			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-12s %-4s %s\n", CS2A_Translate(callerSlot, "Date").c_str(),
+								 CS2A_Translate(callerSlot, "Banned By").c_str(), CS2A_Translate(callerSlot, "Length").c_str(), "R",
+								 CS2A_Translate(callerSlot, "Reason").c_str());
+		},
+		[callerSlot](ISQLResult *rs)
+		{
+			const char *admin = rs->GetString(1);
+			const int length = rs->GetInt(2);
+			const char *removeType = rs->GetString(4);
+			const char *reason = rs->GetString(5);
+			// E for a ban that ran out, as SourceBans marks it.
+			const char *status = (removeType && *removeType)                                         ? removeType
+								 : (length != 0 && rs->GetInt64(3) <= (long long)std::time(nullptr)) ? "E"
+																									 : " ";
 
-								 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
-													  admin ? admin : CS2A_Translate(callerSlot, "Unknown").c_str(),
-													  CS2A_FormatLength(callerSlot, length).c_str(), status, reason ? reason : "");
-							 });
-						 if (!header)
-						 {
-							 CS2A_ReplyToCommandT(callerSlot, "No bans found for %s.\n", authid.c_str());
-						 }
-					 });
+			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
+								 admin ? admin : CS2A_Translate(callerSlot, "Unknown").c_str(), CS2A_FormatLength(callerSlot, length).c_str(), status,
+								 reason ? reason : "");
+		},
+		[callerSlot, who]() { CS2A_ReplyToCommandT(callerSlot, "No bans found for %s.\n", who.c_str()); });
 }

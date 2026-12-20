@@ -347,6 +347,13 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 		return false;
 	}
 
+	// Anything else would fall through to a permanent ban.
+	if (fresh.sleuth.action < 0 || fresh.sleuth.action > 5)
+	{
+		MMU_LOG_WARN("Sleuth: Action %d is not 0-5, sleuth disabled.\n", fresh.sleuth.action);
+		fresh.sleuth.action = 0;
+	}
+
 	// Clamp chatFloodMaxMessages to sane range
 	if (fresh.chatFlood.maxMessages < 1)
 	{

@@ -5,7 +5,6 @@
 #include "src/common.h"
 #include "game/workshop.h"
 #include "interfaces/cs2rockthevote/ics2rtv.h"
-#include "src/command/command_system.h"
 #include "src/config/config.h"
 #include "src/lang/translations.h"
 #include "src/utils/print_utils.h"
@@ -24,6 +23,20 @@
 namespace fs = std::filesystem;
 
 CS2AMapManager g_CS2AMapManager;
+
+static std::string AmbiguousMaps(int slot, const std::string &input, const std::vector<std::string> &names)
+{
+	std::string error = CS2A_Format(slot, "Multiple maps match '%s':", input.c_str());
+	for (size_t i = 0; i < names.size() && i < 5; i++)
+	{
+		error += " " + names[i];
+	}
+	if (names.size() > 5)
+	{
+		error += " ...";
+	}
+	return error;
+}
 
 // Scan <gamedir>/maps for *.vpk map files.
 // These are not necessarily in the maplist but can still be changed to via ChangeLevel,
@@ -84,32 +97,23 @@ std::string CS2AMapManager::MatchLocalMap(int slot, const std::string &input, st
 		}
 	}
 
-	std::vector<const std::string *> matches;
+	std::vector<std::string> matches;
 	for (const std::string &name : m_localMaps)
 	{
 		if (str::ToLower(name).find(search) != std::string::npos)
 		{
-			matches.push_back(&name);
+			matches.push_back(name);
 		}
 	}
 
 	if (matches.size() == 1)
 	{
-		return *matches[0];
+		return matches[0];
 	}
 
 	if (matches.size() > 1)
 	{
-		error = CS2A_Format(slot, "Multiple maps match '%s':", input.c_str());
-		for (size_t i = 0; i < matches.size() && i < 5; i++)
-		{
-			error += " ";
-			error += *matches[i];
-		}
-		if (matches.size() > 5)
-		{
-			error += " ...";
-		}
+		error = AmbiguousMaps(slot, input, matches);
 	}
 
 	return "";
@@ -252,16 +256,12 @@ bool CS2AMapManager::FindMap(int slot, const std::string &input, MapEntry &out, 
 
 	if (matches.size() > 1)
 	{
-		error = CS2A_Format(slot, "Multiple maps match '%s':", input.c_str());
-		for (size_t i = 0; i < matches.size() && i < 5; i++)
+		std::vector<std::string> names;
+		for (const MapEntry &entry : matches)
 		{
-			error += " ";
-			error += matches[i].mapName;
+			names.push_back(entry.mapName);
 		}
-		if (matches.size() > 5)
-		{
-			error += " ...";
-		}
+		error = AmbiguousMaps(slot, input, names);
 		if (outMatches)
 		{
 			*outMatches = std::move(matches);
@@ -404,7 +404,6 @@ void CS2AMapManager::RefreshRtv(PluginId unloading)
 	// An rtv that went away took its forward list with it, so there is nothing to unregister on the old one.
 	m_rtvForwards = forwards;
 	m_rtvVoteStartHandle = kInvalidRTVForwardHandle;
-	g_CS2ACommandSystem.YieldMapsCommand(forwards != nullptr);
 	if (forwards)
 	{
 		auto onVoteStart = [](bool)
@@ -413,7 +412,7 @@ void CS2AMapManager::RefreshRtv(PluginId unloading)
 			{
 				return false;
 			}
-			CS2A_ChatToAllT("Vote skipped, the map is already changing to %s.", g_CS2AMapManager.m_pendingLabel.c_str());
+			CS2A_ChatToAllT("Vote skipped, the map is already changing to %s.\n", g_CS2AMapManager.m_pendingLabel.c_str());
 			return true;
 		};
 		m_rtvVoteStartHandle = forwards->RegisterOnMapVoteStart(g_PLID, onVoteStart);
@@ -451,7 +450,7 @@ void CS2AMapManager::Tick()
 			// Held back until here so a mistyped id does not cost the players their vote.
 			CancelRtvVote();
 			MMU_LOG_INFO("Downloading workshop map '%s' (%s) before changing.\n", m_pendingLabel.c_str(), m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("Downloading %s, the map will change once it finishes.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("Downloading %s, the map will change once it finishes.\n", m_pendingLabel.c_str());
 			break;
 		case mmu::workshop::PendingDownload::Status::Settled:
 			// The id and label stay for the engine watch that takes over from here.
@@ -460,46 +459,47 @@ void CS2AMapManager::Tick()
 			break;
 		case mmu::workshop::PendingDownload::Status::Rejected:
 			MMU_LOG_WARN("Workshop item %s was not found or is not a CS2 map.\n", m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("Workshop item %s was not found or is not a CS2 map.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("Workshop item %s was not found or is not a CS2 map.\n", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::StartFailed:
 			MMU_LOG_WARN("Workshop map '%s' (%s) is not installed and no download could be started.\n", m_pendingLabel.c_str(),
 						 m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("%s is not installed and no download could be started.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("%s is not installed and no download could be started.\n", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::DownloadFailed:
 			MMU_LOG_WARN("Workshop map '%s' (%s) failed to download, staying on the current map.\n", m_pendingLabel.c_str(),
 						 m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("%s could not be downloaded. Staying on the current map.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("%s could not be downloaded. Staying on the current map.\n", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::ChangeFailed:
 			MMU_LOG_WARN("The engine dropped the change to workshop map '%s' (%s).\n", m_pendingLabel.c_str(), m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("Map change to %s failed.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("Map change to %s failed.\n", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::TimedOut:
 			MMU_LOG_WARN("Workshop map '%s' (%s) did not download in time, staying on the current map.\n", m_pendingLabel.c_str(),
 						 m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("%s could not be downloaded in time. Staying on the current map.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("%s could not be downloaded in time. Staying on the current map.\n", m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::SteamWaiting:
 			MMU_LOG_WARN("Workshop map '%s' (%s) waits for the server to reach Steam again.\n", m_pendingLabel.c_str(), m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("The server lost its connection to Steam, %s will download once it is back.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("The server lost its connection to Steam, %s will download once it is back.\n", m_pendingLabel.c_str());
 			break;
 		case mmu::workshop::PendingDownload::Status::SteamUnavailable:
 			MMU_LOG_WARN("Workshop map '%s' (%s) could not be downloaded, the server could not reach Steam.\n", m_pendingLabel.c_str(),
 						 m_pendingWorkshopId.c_str());
-			CS2A_ChatToAllT("%s could not be downloaded, the server has no connection to Steam. Staying on the current map.", m_pendingLabel.c_str());
+			CS2A_ChatToAllT("%s could not be downloaded, the server has no connection to Steam. Staying on the current map.\n",
+							m_pendingLabel.c_str());
 			ClearPendingChange();
 			break;
 		case mmu::workshop::PendingDownload::Status::Announce:
 			if (m_pending.Percent(percent))
 			{
-				CS2A_ChatToAllT("Downloading %s... %d%%", m_pendingLabel.c_str(), percent);
+				CS2A_ChatToAllT("Downloading %s... %d%%\n", m_pendingLabel.c_str(), percent);
 			}
 			break;
 		case mmu::workshop::PendingDownload::Status::Waiting:

@@ -6,14 +6,12 @@
 #include <functional>
 #include <vector>
 
-class ISQLQuery;
-
 class CS2ABanManager
 {
 public:
-	// Check if a connecting player is banned. Called from OnClientConnected.
+	// Check if a connecting player is banned. Called from ClientPutInServer.
 	// Callback receives (isBanned, banReason).
-	void VerifyBan(int slot, uint64_t steamid64, const char *ip, std::function<void(bool banned, const std::string &reason)> callback);
+	void VerifyBan(uint64_t steamid64, const char *ip, std::function<void(bool banned, const std::string &reason)> callback);
 
 	// VerifyBan, kicking a banned player. onClear runs for one who is not and still holds the slot.
 	void EnforceBan(int slot, uint64_t steamid64, const char *ip, std::function<void()> onClear = nullptr);
@@ -21,10 +19,10 @@ public:
 	// Call every frame.
 	void RunFrame();
 
-	// Ban a player by SteamID.
+	// Ban a connected player.
 	// time = ban duration in minutes (0 = permanent).
 	// adminSlot = slot of admin issuing ban (-1 for console/rcon).
-	// Returns false when the target is gone or a forward blocked the ban.
+	// Returns false when the target is gone, the time is out of range or a forward blocked the ban.
 	bool BanPlayer(int targetSlot, int time, const char *reason, int adminSlot);
 
 	// Ban by SteamID string (for offline bans / addban).
@@ -86,10 +84,5 @@ private:
 };
 
 extern CS2ABanManager g_CS2ABanManager;
-
-std::string CS2A_FormatDate(long long unixTime);
-std::string CS2A_FormatLength(int slot, int seconds);
-// Nothing is printed once the caller's slot changed hands.
-void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void(ISQLQuery *result)> print);
 
 #endif // _INCLUDE_CS2A_BAN_MANAGER_H_

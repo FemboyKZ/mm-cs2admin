@@ -3,7 +3,6 @@
 #include "utils/str.h"
 #include "src/common.h"
 #include "src/admin/admin_manager.h"
-#include "src/ban/ban_manager.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
@@ -12,11 +11,11 @@
 #include "src/lang/translations.h"
 #include "src/utils/duration.h"
 #include "src/utils/print_utils.h"
+#include "src/utils/discord_notify.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
 #include <climits>
-#include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <sstream>
@@ -72,10 +71,10 @@ namespace
 		block.issuerSteamid64 = player ? player->steamid64 : 0;
 	}
 
-	// Minutes left, rounded up, so a block in its last minute still reads as one.
-	std::string Remaining(int slot, double seconds)
+	// Null when nothing applied.
+	const char *ActionName(int bits, const char *both, const char *mute, const char *gag)
 	{
-		return CS2A_FormatDuration(slot, std::max(1, static_cast<int>(std::ceil(seconds / 60.0))));
+		return bits == COMM_SILENCE ? both : bits == COMM_MUTE ? mute : bits == COMM_GAG ? gag : nullptr;
 	}
 } // namespace
 
@@ -155,7 +154,7 @@ void CS2ACommManager::ApplyStoredBlock(int slot, PlayerInfo *player, int type, i
 	else
 	{
 		CS2A_PrintToChatT(slot, mute ? "You are muted (%s remaining). Reason: %s\n" : "You are gagged (%s remaining). Reason: %s\n",
-						  Remaining(slot, remaining).c_str(), block.reason.c_str());
+						  CS2A_FormatRemaining(slot, remaining).c_str(), block.reason.c_str());
 	}
 	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", block.reason.c_str());
 }
@@ -303,7 +302,7 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 					"VALUES ('%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %d, %d)",
 					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(authid).c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now,
 					now + lengthSec, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
-					g_CS2ADatabase.Escape(GetAdminIP(adminSlot).c_str()).c_str(), CS2A_RowServerId(), type);
+					g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_RowServerId(), type);
 
 	PendingComm pending;
 	pending.authSuffix = ExtractAuthSuffix(authid);
@@ -483,6 +482,12 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 	{
 		return 0;
 	}
+	// Lengths are stored in seconds.
+	if (minutes > INT_MAX / 60)
+	{
+		MMU_LOG_WARN("Block length %d min is out of range, block not added.\n", minutes);
+		return 0;
+	}
 
 	if (types == COMM_SILENCE && g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, minutes, minutes < 0 ? "Session silence" : reason))
 	{
@@ -520,6 +525,9 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 		CS2A_PrintToChatT(targetSlot, phrases.self, CS2A_FormatDuration(targetSlot, minutes).c_str(), why);
 		CS2A_ChatToAllT(phrases.all, adminName.c_str(), target->name.c_str(), CS2A_FormatDuration(-1, minutes).c_str(), why);
 	}
+	const char *action =
+		minutes < 0 ? ActionName(applied, "Session Silence", "Session Mute", "Session Gag") : ActionName(applied, "Silence", "Mute", "Gag");
+	g_CS2ADiscord.NotifyOnPlayer(action, CS2ADiscord::Capture(adminSlot, targetSlot), reason, minutes < 0 ? -1 : minutes);
 	return applied;
 }
 
@@ -531,7 +539,7 @@ int CS2ACommManager::UnblockPlayer(int targetSlot, int types, int adminSlot, boo
 		return 0;
 	}
 
-	if (types == COMM_SILENCE)
+	if (types == COMM_SILENCE && (target->mute.active || target->gag.active))
 	{
 		g_CS2AForwards.FireOnUnsilencePlayer(targetSlot, adminSlot);
 	}
@@ -548,6 +556,7 @@ int CS2ACommManager::UnblockPlayer(int targetSlot, int types, int adminSlot, boo
 	{
 		CS2A_PrintToChatT(targetSlot, kPhrases[lifted - 1].selfLift);
 		CS2A_ChatToAllT(kPhrases[lifted - 1].allLift, g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), target->name.c_str());
+		g_CS2ADiscord.NotifyOnPlayer(ActionName(lifted, "Unsilence", "Unmute", "Ungag"), CS2ADiscord::Capture(adminSlot, targetSlot));
 	}
 	return lifted;
 }
@@ -617,7 +626,8 @@ void CS2ACommManager::PrintCommsStatus(int targetSlot, int callerSlot)
 		}
 		else if (block.expires > 0.0)
 		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.timed, Remaining(callerSlot, block.expires - Plat_FloatTime()).c_str(), block.reason.c_str());
+			CS2A_ReplyToCommandT(callerSlot, phrases.timed, CS2A_FormatRemaining(callerSlot, block.expires - Plat_FloatTime()).c_str(),
+								 block.reason.c_str());
 		}
 		else
 		{
@@ -637,43 +647,34 @@ void CS2ACommManager::ListComms(int callerSlot, const char *authid)
 									"WHERE %s ORDER BY c.created DESC LIMIT 10",
 									prefix, prefix, CS2ADatabase::AuthMatch("c.authid", suffix).c_str());
 
-	CS2A_ListHistory(callerSlot, query,
-					 [callerSlot, authid = std::string(authid)](ISQLQuery *result)
-					 {
-						 const long long now = (long long)std::time(nullptr);
-						 bool header = false;
-						 mmu::sql::ForEachRow(
-							 result,
-							 [&](ISQLResult *rs)
-							 {
-								 if (!header)
-								 {
-									 header = true;
-									 CS2A_ReplyToCommandT(callerSlot, "Comm history for %s (last 10):\n", authid.c_str());
-									 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n",
-														  CS2A_Translate(callerSlot, "Date").c_str(), CS2A_Translate(callerSlot, "Admin").c_str(),
-														  CS2A_Translate(callerSlot, "Type").c_str(), CS2A_Translate(callerSlot, "Length").c_str(),
-														  "R", CS2A_Translate(callerSlot, "Reason").c_str());
-								 }
+	const std::string who = authid;
+	CS2A_ListHistory(
+		callerSlot, query,
+		[callerSlot, who]()
+		{
+			CS2A_ReplyToCommandT(callerSlot, "Comm history for %s (last 10):\n", who.c_str());
+			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_Translate(callerSlot, "Date").c_str(),
+								 CS2A_Translate(callerSlot, "Admin").c_str(), CS2A_Translate(callerSlot, "Type").c_str(),
+								 CS2A_Translate(callerSlot, "Length").c_str(), "R", CS2A_Translate(callerSlot, "Reason").c_str());
+		},
+		[callerSlot](ISQLResult *rs)
+		{
+			const char *admin = rs->GetString(1);
+			const int length = rs->GetInt(2);
+			int type = rs->GetInt(3);
+			const char *removeType = rs->GetString(4);
+			const char *reason = rs->GetString(5);
 
-								 const char *admin = rs->GetString(1);
-								 const int length = rs->GetInt(2);
-								 int type = rs->GetInt(3);
-								 const char *removeType = rs->GetString(4);
-								 const char *reason = rs->GetString(5);
+			const std::string typeStr = (type == COMM_MUTE)  ? CS2A_Translate(callerSlot, "Mute")
+										: (type == COMM_GAG) ? CS2A_Translate(callerSlot, "Gag")
+															 : "?";
+			const char *status = (removeType && *removeType)                                         ? removeType
+								 : (length != 0 && rs->GetInt64(6) <= (long long)std::time(nullptr)) ? "E"
+																									 : " ";
 
-								 const std::string typeStr = (type == COMM_MUTE)  ? CS2A_Translate(callerSlot, "Mute")
-															 : (type == COMM_GAG) ? CS2A_Translate(callerSlot, "Gag")
-																				  : "?";
-								 const char *status = (removeType && *removeType) ? removeType : (length != 0 && rs->GetInt64(6) <= now) ? "E" : " ";
-
-								 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
-													  admin ? admin : CS2A_Translate(callerSlot, "Unknown").c_str(), typeStr.c_str(),
-													  CS2A_FormatLength(callerSlot, length).c_str(), status, reason ? reason : "");
-							 });
-						 if (!header)
-						 {
-							 CS2A_ReplyToCommandT(callerSlot, "No comm blocks found for %s.\n", authid.c_str());
-						 }
-					 });
+			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
+								 admin ? admin : CS2A_Translate(callerSlot, "Unknown").c_str(), typeStr.c_str(),
+								 CS2A_FormatLength(callerSlot, length).c_str(), status, reason ? reason : "");
+		},
+		[callerSlot, who]() { CS2A_ReplyToCommandT(callerSlot, "No comm blocks found for %s.\n", who.c_str()); });
 }

@@ -8,8 +8,7 @@
 
 // Write-ahead journal for every DB write that must not be lost.
 //
-// sql_mm never calls the query callback when a query errors,
-// so a write issued against a connection that is up but broken would simply vanish.
+// A failed query is only reported once a later one answers, and a crash loses whatever was still waiting.
 // Entries are therefore persisted before they are sent and only dropped once their success callback lands.
 class CS2AOfflineQueue
 {

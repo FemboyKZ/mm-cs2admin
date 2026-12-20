@@ -9,6 +9,7 @@
 #include "src/player/player_manager.h"
 
 #include "game/print.h"
+#include "interfaces/sql_mm/sql_mm.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -57,27 +58,66 @@ void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 {
 	if (!g_CS2ADatabase.IsConnected())
 	{
-		MMU_LOG_WARN("Log (no DB): %s\n", message ? message : "");
+		MMU_LOG_INFO("Log (no DB): %s\n", message ? message : "");
 		return;
-	}
-
-	std::string prefix = g_CS2AConfig.database.prefix;
-	std::string escapedMsg = g_CS2ADatabase.Escape(message ? message : "");
-
-	int aid = 0;
-	if (adminSlot >= 0)
-	{
-		const AdminEntry *admin = g_CS2AAdminManager.GetPlayerAdmin(adminSlot);
-		if (admin)
-		{
-			aid = admin->adminId;
-		}
 	}
 
 	long long now = (long long)std::time(nullptr);
 	std::string query = str::Format("INSERT INTO %s_log (type, title, message, function, query, aid, host, created) "
-									"VALUES ('m', '%s', '%s', 'cs2admin', '', %d, '', %lld)",
-									prefix.c_str(), g_CS2ADatabase.Escape(title).c_str(), escapedMsg.c_str(), aid, now);
+									"VALUES ('m', '%s', '%s', 'cs2admin', '', %s, '', %lld)",
+									g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(title).c_str(),
+									g_CS2ADatabase.Escape(message ? message : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now);
 
 	g_CS2ADatabase.Query(query.c_str(), nullptr);
+}
+
+// The caller's slot can change hands while a list query is in flight, and the output would then go to whoever took it.
+// The server console (slot -1) always prints.
+static bool CallerStillThere(int callerSlot, uint64_t callerSteamid64)
+{
+	if (callerSlot < 0)
+	{
+		return true;
+	}
+	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
+	return caller && caller->steamid64 == callerSteamid64;
+}
+
+void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void()> header, std::function<void(ISQLResult *row)> row,
+					  std::function<void()> none)
+{
+	if (!g_CS2ADatabase.IsConnected())
+	{
+		CS2A_ReplyToCommandT(callerSlot, "Database not connected.\n");
+		return;
+	}
+	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
+	g_CS2ADatabase.Query(query.c_str(),
+						 [callerSlot, callerId = caller ? caller->steamid64 : 0, header, row, none](ISQLQuery *result)
+						 {
+							 if (!CallerStillThere(callerSlot, callerId))
+							 {
+								 return;
+							 }
+							 if (!result)
+							 {
+								 CS2A_ReplyToCommandT(callerSlot, "Query failed.\n");
+								 return;
+							 }
+							 bool any = false;
+							 mmu::sql::ForEachRow(result,
+												  [&](ISQLResult *rs)
+												  {
+													  if (!any)
+													  {
+														  any = true;
+														  header();
+													  }
+													  row(rs);
+												  });
+							 if (!any)
+							 {
+								 none();
+							 }
+						 });
 }

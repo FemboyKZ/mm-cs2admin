@@ -1,6 +1,11 @@
 #ifndef _INCLUDE_CS2A_PRINT_UTILS_H_
 #define _INCLUDE_CS2A_PRINT_UTILS_H_
 
+#include <functional>
+#include <string>
+
+class ISQLResult;
+
 // Helper: send a console message to a specific player.
 void CS2A_PrintToClient(int slot, const char *fmt, ...);
 
@@ -20,5 +25,9 @@ void CS2A_PrintToChatT(int slot, const char *phrase, ...);
 void CS2A_ChatToAllT(const char *phrase, ...);
 void CS2A_ChatToAdminsT(const char *phrase, ...);
 void CS2A_ReplyToCommandT(int slot, const char *phrase, ...);
+
+// Nothing is printed once the caller's slot changed hands.
+void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void()> header, std::function<void(ISQLResult *row)> row,
+					  std::function<void()> none);
 
 #endif //_INCLUDE_CS2A_PRINT_UTILS_H_

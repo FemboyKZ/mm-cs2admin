@@ -66,6 +66,11 @@ public:
 	// Call from AllPluginsLoaded, OnPluginLoad and, with the departing plugin's id, OnPluginUnload.
 	void RefreshRtv(PluginId unloading = 0);
 
+	bool HasRtv() const
+	{
+		return m_rtvForwards != nullptr;
+	}
+
 	// Call from Unload, rtv must not keep a callback into this binary.
 	void ShutdownRtv();
 

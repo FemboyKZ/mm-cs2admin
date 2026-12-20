@@ -17,6 +17,7 @@ void CS2APlayerManager::OnClientConnected(int slot, const char *name, uint64_t x
 	if (PlayerInfo *p = Get(slot))
 	{
 		p->authid = SteamID64ToAuthId(xuid);
+		p->name = CS2A_StripControlChars(p->name);
 	}
 }
 
@@ -34,7 +35,7 @@ void CS2APlayerManager::OnClientDisconnect(int slot)
 static bool ControllerIsBot(CCSPlayerController *controller)
 {
 	const int16_t offset = schema::GetOffset("CBaseEntity", "m_fFlags");
-	return controller && offset > 0 && (*reinterpret_cast<uint32_t *>(reinterpret_cast<uintptr_t>(controller) + offset) & (1u << 8));
+	return controller && offset > 0 && (*reinterpret_cast<uint32_t *>(reinterpret_cast<uintptr_t>(controller) + offset) & FL_FAKECLIENT);
 }
 
 void CS2APlayerManager::OnLateLoad()
@@ -56,7 +57,7 @@ void CS2APlayerManager::OnLateLoad()
 		// Never handed to us, and an empty one breaks rendered chat, ban and comm log rows and sleuth.
 		if (controller)
 		{
-			player->name = controller->GetPlayerName();
+			player->name = CS2A_StripControlChars(controller->GetPlayerName());
 		}
 	}
 }
@@ -125,7 +126,7 @@ std::string CS2A_AdminAidSql(int adminSlot)
 	return str::Format("IFNULL((SELECT aid FROM %s_admins WHERE %s LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(), match.c_str());
 }
 
-std::string GetAdminIP(int adminSlot)
+std::string CS2A_GetAdminIP(int adminSlot)
 {
 	if (adminSlot < 0)
 	{
@@ -148,7 +149,7 @@ static TargetResult FindTargets(int callerSlot, const char *pattern, mmu::Target
 		[](int slot, mmu::TargetCandidate &who)
 		{
 			PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-			if (!p || !p->connected)
+			if (!p)
 			{
 				return false;
 			}
@@ -173,10 +174,15 @@ int CS2A_FindTarget(int callerSlot, const char *pattern)
 	TargetResult result = FindTargets(callerSlot, pattern, mmu::TargetMode::One);
 	if (!result.error.empty())
 	{
-		CS2A_ReplyToCommand(callerSlot, "%s\n", CS2A_Translate(callerSlot, result.error.c_str()).c_str());
+		CS2A_ReplyTargetError(callerSlot, result.error);
 		return -1;
 	}
 	return result.slots[0];
+}
+
+void CS2A_ReplyTargetError(int callerSlot, const std::string &error)
+{
+	CS2A_ReplyToCommand(callerSlot, "%s\n", CS2A_Translate(callerSlot, error.c_str()).c_str());
 }
 
 int CS2A_ResolveTarget(const char *pattern)

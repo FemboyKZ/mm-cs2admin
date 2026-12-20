@@ -96,6 +96,8 @@ private:
 	void OnDatabaseReady();
 	void OnLateLoad();
 	void OnClientAuthorized(int slot);
+	// mm_maps steps aside while mm-cs2rockthevote is loaded.
+	void RefreshRtv(PluginId unloading = 0);
 
 	bool m_bLateLoaded = false;
 	bool m_bConfigLoaded = false;

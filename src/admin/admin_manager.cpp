@@ -101,7 +101,7 @@ void CS2AAdminManager::ReloadAdmins()
 			m_reloadPending = true;
 			return;
 		}
-		// A query that errors never calls its callback, so the chain died without releasing the lock.
+		// A failed query with nothing sent after it is never answered, so the lock was never released.
 		MMU_LOG_WARN("Admin reload stuck for %.0f seconds, abandoning it and starting over.\n", now - m_reloadStartTime);
 		m_reloadGeneration++;
 	}
@@ -117,11 +117,6 @@ void CS2AAdminManager::ReloadAdmins()
 	m_loadingGlobalOverrides.clear();
 	m_loadingDbFailed = false;
 
-	// Load flat file admins (synchronous)
-	LoadFlatFileAdmins();
-	LoadSimpleAdmins();
-
-	// Then load from DB (async)
 	if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsConnected())
 	{
 		LoadDatabaseAdmins(generation,
@@ -134,9 +129,9 @@ void CS2AAdminManager::ReloadAdmins()
 	else
 	{
 		// DB configured but unreachable, so use the last good load.
-		if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsInitialized() && !(g_CS2AConfig.general.backupConfigs && LoadBackup()))
+		if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsInitialized())
 		{
-			RestoreLastDbData();
+			UseLastGoodDbData();
 		}
 
 		ApplyLoadedData();
@@ -150,12 +145,14 @@ void CS2AAdminManager::CommitLoadedData()
 	// DB-only copies, for a reload whose DB half fails.
 	m_dbGroups = m_loadingGroups;
 	m_dbGlobalOverrides = m_loadingGlobalOverrides;
+	// One read of the flat files per reload.
+	LoadFlatFileAdmins();
+	LoadSimpleAdmins();
 	LoadFlatFileGroups();
 	LoadFlatFileOverrides();
 
 	m_dbAdmins = std::move(m_loadingDbAdmins);
 	m_groups = std::move(m_loadingGroups);
-	m_groupIdToName = std::move(m_loadingGroupIdToName);
 	m_globalOverrides = std::move(m_loadingGlobalOverrides);
 
 	m_loadingDbAdmins.clear();
@@ -183,11 +180,17 @@ void CS2AAdminManager::ApplyLoadedData()
 	g_CS2AForwards.FireOnAdminsReloaded();
 }
 
-void CS2AAdminManager::RestoreLastDbData()
+void CS2AAdminManager::UseLastGoodDbData()
 {
+	m_loadingDbAdmins.clear();
+	m_loadingGroups.clear();
+	m_loadingGlobalOverrides.clear();
+	if (g_CS2AConfig.general.backupConfigs && LoadBackup())
+	{
+		return;
+	}
 	m_loadingDbAdmins = m_dbAdmins;
 	m_loadingGroups = m_dbGroups;
-	m_loadingGroupIdToName = m_groupIdToName;
 	m_loadingGlobalOverrides = m_dbGlobalOverrides;
 }
 
@@ -346,18 +349,36 @@ void CS2AAdminManager::ClearPlayerAdmin(int slot)
 bool CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player || m_passwordFailures[player->steamid64] >= MAX_PASSWORD_TRIES)
+	if (!player || !mmu::ValidSlot(slot))
 	{
+		return false;
+	}
+	const double now = Plat_FloatTime();
+	PasswordFailures &failures = m_passwordFailures[player->steamid64];
+	if (now - failures.last >= PASSWORD_LOCKOUT)
+	{
+		failures.count = 0;
+	}
+	if (failures.count >= MAX_PASSWORD_TRIES)
+	{
+		return false;
+	}
+
+	// Checked first, so a typo keeps rights already held.
+	AdminEntry admin;
+	if (!LookupAdmin(SteamID64ToAuthId(player->steamid64).c_str(), admin) || admin.password != password)
+	{
+		if (m_playerHasAdmin[slot] && admin.password.empty())
+		{
+			return true;
+		}
+		failures.count++;
+		failures.last = now;
 		return false;
 	}
 
 	m_playerPassword[slot] = password;
 	AssignAdminToPlayer(slot);
-	if (!m_playerHasAdmin[slot])
-	{
-		m_passwordFailures[player->steamid64]++;
-		return false;
-	}
 	m_passwordFailures.erase(player->steamid64);
 	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
 	return true;

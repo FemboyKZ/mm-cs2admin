@@ -16,7 +16,6 @@
 #include "interfaces/cs2rockthevote/ics2rtv.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -65,8 +64,7 @@ namespace menuflow
 		{
 			return CS2A_Translate(slot, "permanent");
 		}
-		int minutes = static_cast<int>(std::ceil((block.expires - Plat_FloatTime()) / 60.0));
-		return CS2A_Format(slot, "%s left", CS2A_FormatDuration(slot, std::max(1, minutes)).c_str());
+		return CS2A_Format(slot, "%s left", CS2A_FormatRemaining(slot, block.expires - Plat_FloatTime()).c_str());
 	}
 
 	struct TeamSection
@@ -75,7 +73,8 @@ namespace menuflow
 		const char *name;
 	};
 
-	constexpr TeamSection kTeamSections[] = {{3, "Counter-Terrorists"}, {2, "Terrorists"}, {1, "Spectators"}, {0, "Unassigned"}};
+	constexpr TeamSection kTeamSections[] = {
+		{CS_TEAM_CT, "Counter-Terrorists"}, {CS_TEAM_T, "Terrorists"}, {CS_TEAM_SPECTATOR, "Spectators"}, {CS_TEAM_NONE, "Unassigned"}};
 
 	// Picker items for connected players, a section per team.
 	// info = "$<steamid64>" for real players, "#<slot>" for bots.
@@ -83,15 +82,12 @@ namespace menuflow
 	std::vector<AdminMenuItem> BuildPlayerItems(int callerSlot, bool includeBots, bool excludeSelf, int commFilter = 0)
 	{
 		std::vector<AdminMenuItem> items;
-		CGlobalVars *globals = mmu::GetGameGlobals();
-		int maxClients = globals ? globals->maxClients : MAXPLAYERS;
-
 		for (const TeamSection &section : kTeamSections)
 		{
-			for (int i = 0; i < maxClients; i++)
+			for (int i = 0; i < MAXPLAYERS; i++)
 			{
 				PlayerInfo *p = g_CS2APlayerManager.Get(i);
-				if (!p || !p->connected)
+				if (!p)
 				{
 					continue;
 				}
@@ -104,8 +100,8 @@ namespace menuflow
 					continue;
 				}
 				CCSPlayerController *controller = CCSPlayerController::FromSlot(i);
-				int team = controller ? controller->m_iTeamNum() : 0;
-				if (team != section.team && !(section.team == 0 && (team < 0 || team > 3)))
+				int team = controller ? controller->m_iTeamNum() : CS_TEAM_NONE;
+				if (team != section.team && !(section.team == CS_TEAM_NONE && (team < CS_TEAM_NONE || team > CS_TEAM_CT)))
 				{
 					continue;
 				}
@@ -138,7 +134,7 @@ namespace menuflow
 						item.subtext += (item.subtext.empty() ? "" : ", ") + block;
 					}
 				}
-				else if (team >= 2 && controller && !controller->m_bPawnIsAlive())
+				else if (team >= CS_TEAM_T && controller && !controller->m_bPawnIsAlive())
 				{
 					item.subtext = CS2A_Translate(callerSlot, "Dead");
 				}
@@ -187,6 +183,11 @@ namespace menuflow
 		}
 		reasons.push_back(CS2A_Translate(slot, "Other"));
 		return reasons;
+	}
+
+	const char *PunishVerb(const std::string &cmd)
+	{
+		return cmd == "ban" ? "Ban" : cmd == "kick" ? "Kick" : cmd == "mute" ? "Mute" : cmd == "gag" ? "Gag" : "Silence";
 	}
 
 	// minutes is "" for an untimed action.
@@ -529,8 +530,7 @@ namespace menuflow
 							g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s2);
 							return;
 						}
-						std::string verb = cmd == "mute" ? "Mute" : (cmd == "gag" ? "Gag" : "Silence");
-						ShowPunishForm(s2, verb, name, true,
+						ShowPunishForm(s2, PunishVerb(cmd), name, true,
 									   [cmd, target](int s3, const std::string &minutes, const std::string &reason)
 									   {
 										   mmu::Args args;
@@ -555,7 +555,7 @@ namespace menuflow
 			return;
 		}
 		CCSPlayerController *controller = CCSPlayerController::FromSlot(targetSlot);
-		const int team = controller ? controller->m_iTeamNum() : 0;
+		const int team = controller ? controller->m_iTeamNum() : CS_TEAM_NONE;
 		const bool human = !p->fakePlayer && p->steamid64 != 0;
 		const bool self = targetSlot == slot;
 		const bool muted = p->mute.active;
@@ -574,15 +574,15 @@ namespace menuflow
 		const Action actions[] = {
 			{"Punish", "Ban", "ban", human && !self},
 			{"Punish", "Kick", "kick", human && !self},
-			{"Punish", "Slay", "slay", team >= 2 && controller && controller->m_bPawnIsAlive()},
+			{"Punish", "Slay", "slay", team >= CS_TEAM_T && controller && controller->m_bPawnIsAlive()},
 			{"Chat", "Mute", "mute", human && !muted},
 			{"Chat", "Unmute", "unmute", human && muted},
 			{"Chat", "Gag", "gag", human && !gagged},
 			{"Chat", "Ungag", "ungag", human && gagged},
 			{"Chat", "Silence", "silence", human && (!muted || !gagged)},
 			{"Chat", "Unsilence", "unsilence", human && muted && gagged},
-			{"Items", "Give Weapon", "give", team >= 2},
-			{"Items", "Strip Weapons", "strip", team >= 2},
+			{"Items", "Give Weapon", "give", team >= CS_TEAM_T},
+			{"Items", "Strip Weapons", "strip", team >= CS_TEAM_T},
 			{"Info", "Who", "who", human},
 			{"Info", "Ban History", "listbans", human},
 			{"Info", "Comm History", "listcomms", human},
@@ -608,7 +608,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.layout = MenuLayout::Showcase;
-		options.image = team == 3 ? "ct_logo" : team == 2 ? "t_logo" : "";
+		options.image = team == CS_TEAM_CT ? "ct_logo" : team == CS_TEAM_T ? "t_logo" : "";
 		options.rebuild = [target, push](int s) { ShowPlayerPage(s, target, push); };
 		g_AdminMenus.ShowMenu(
 			slot, name.c_str(), items,
@@ -617,12 +617,7 @@ namespace menuflow
 				const bool timed = cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
 				if (timed || cmd == "kick")
 				{
-					const std::string verb = cmd == "ban"    ? "Ban"
-											 : cmd == "kick" ? "Kick"
-											 : cmd == "mute" ? "Mute"
-											 : cmd == "gag"  ? "Gag"
-															 : "Silence";
-					ShowPunishForm(s, verb, name, timed,
+					ShowPunishForm(s, PunishVerb(cmd), name, timed,
 								   [cmd, target](int s2, const std::string &minutes, const std::string &reason)
 								   {
 									   mmu::Args args;

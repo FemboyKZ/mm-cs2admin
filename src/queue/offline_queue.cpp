@@ -169,8 +169,8 @@ void CS2AOfflineQueue::SaveToFile() const
 	}
 
 	// Via rename, so a crash mid-write can't leave a truncated journal.
-	std::remove(path.c_str());
-	if (std::rename(tmpPath.c_str(), path.c_str()) != 0)
+	std::filesystem::rename(tmpPath, path, ec);
+	if (ec)
 	{
 		MMU_LOG_WARN("Could not replace the offline queue %s\n", path.c_str());
 	}

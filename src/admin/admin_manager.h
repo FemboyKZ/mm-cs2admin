@@ -37,13 +37,6 @@ enum AdminFlag : uint32_t
 	ADMFLAG_ROOT = (1 << 25),       // z - Root (all access)
 };
 
-// Override types, mirrors SourceMod's OverrideType
-enum OverrideType
-{
-	Override_Command = 0,      // A specific command (e.g. "sm_ban")
-	Override_CommandGroup = 1, // A command group (e.g. "@basebans")
-};
-
 // Override rule, mirrors SourceMod's OverrideRule
 enum OverrideRule
 {
@@ -62,7 +55,6 @@ struct AdminEntry
 	uint32_t flags = 0;              // Bitfield of AdminFlag
 	int immunity = 0;
 	std::string password;
-	bool fromDatabase = false; // true = loaded from SBPP DB, false = from flat file
 };
 
 // Info about a server group
@@ -146,8 +138,8 @@ public:
 	bool CanTargetSlot(int callerSlot, int targetSlot);
 
 	// Check if a player can use a specific command, considering:
-	// 1. Global overrides (sb_overrides), redefine required flags
-	// 2. Group overrides (sb_srvgroups_overrides), per-group allow/deny
+	// 1. Group overrides (sb_srvgroups_overrides), per-group allow/deny
+	// 2. Global overrides (sb_overrides), redefine required flags
 	// 3. Default flag check
 	// commandName should be the command without prefix (e.g. "ban", "mute").
 	// commandGroup is an optional command group name (e.g. "basebans").
@@ -173,7 +165,9 @@ private:
 	// Merge the flat files into the staging set, then swap it into the live set.
 	void CommitLoadedData();
 	void ApplyLoadedData();
-	void RestoreLastDbData();
+	// The backup file, else the last good DB load.
+	void UseLastGoodDbData();
+	void MergeFlatFileAdmin(const AdminEntry &entry);
 
 	// Release the reload lock and run a request that arrived mid-reload.
 	void FinishReload();
@@ -194,9 +188,6 @@ private:
 	// Groups (keyed by group name)
 	std::unordered_map<std::string, AdminGroup> m_groups;
 
-	// Groups by DB id (for override loading)
-	std::unordered_map<int, std::string> m_groupIdToName;
-
 	// Global command overrides: key = "cmd:<name>" or "grp:<name>", value = required flags
 	std::unordered_map<std::string, uint32_t> m_globalOverrides;
 
@@ -215,7 +206,7 @@ private:
 	// A reload spans several async queries. Overlapping requests coalesce into one re-run.
 	bool m_reloadInFlight = false;
 	bool m_reloadPending = false;
-	// Plat_FloatTime when the in-flight chain started. A failed query never calls its callback,
+	// Plat_FloatTime when the in-flight chain started. A failed query is only answered once a later one is,
 	// so a chain that has been running longer than RELOAD_TIMEOUT is abandoned rather than waited on.
 	double m_reloadStartTime = 0.0;
 	// Bumped when a chain is abandoned, so its late callbacks cannot commit their staging data.
@@ -225,9 +216,17 @@ private:
 
 	// What each slot gave to !adminpass.
 	std::string m_playerPassword[MAXPLAYERS + 1];
+
 	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared by a right one.
-	std::unordered_map<uint64_t, int> m_passwordFailures;
+	struct PasswordFailures
+	{
+		int count = 0;
+		double last = 0.0;
+	};
+
+	std::unordered_map<uint64_t, PasswordFailures> m_passwordFailures;
 	static constexpr int MAX_PASSWORD_TRIES = 5;
+	static constexpr double PASSWORD_LOCKOUT = 900.0;
 
 	// Merged admin entries per connected player slot
 	AdminEntry m_playerAdmins[MAXPLAYERS + 1];

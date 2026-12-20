@@ -9,11 +9,6 @@ AdminMenuBridge g_AdminMenus;
 // How long an admin menu stays on screen before timing out (seconds).
 static constexpr float kMenuDuration = 30.0f;
 
-void AdminMenuBridge::Init()
-{
-	Refresh();
-}
-
 void AdminMenuBridge::Refresh()
 {
 	switch (m_menus.Refresh())

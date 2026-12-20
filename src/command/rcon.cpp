@@ -80,7 +80,7 @@ static void ReplyConsoleOutput(int slot, const std::string &text, bool truncated
 				tooMany = true;
 				break;
 			}
-			CS2A_PrintToClientT(slot, "%s\n", line.c_str());
+			CS2A_PrintToClient(slot, "%s\n", line.c_str());
 			printed++;
 		}
 		if (nl == std::string::npos)
@@ -152,8 +152,8 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 	bool cvarHandled = false;
 	CCaptureLoggingListener listener;
 
-	// Plugin unloads take the queued fallback below.
-	if (cc.Tokenize(cmd.c_str()) && cc.ArgC() > 0 && !RconUnloadsPlugins(cc))
+	// Plugin unloads and ';' lines, which only the command buffer splits, take the queued fallback below.
+	if (cmd.find(';') == std::string::npos && cc.Tokenize(cmd.c_str()) && cc.ArgC() > 0 && !RconUnloadsPlugins(cc))
 	{
 		const char *name = cc.Arg(0);
 		ConCommandRef cmdRef(name);
@@ -173,12 +173,18 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 			{
 				if (cc.ArgC() >= 2)
 				{
+					// The whole rest of the line, as the console sets it.
+					std::string value = str::Trim(cc.ArgS());
+					if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+					{
+						value = value.substr(1, value.size() - 2);
+					}
 					LoggingSystem_RegisterLoggingListener(&listener);
-					cvar.SetString(cc.Arg(1));
+					cvar.SetString(value.c_str());
 					LoggingSystem_UnregisterLoggingListener(&listener);
 				}
 				CUtlString cur = cvar.GetString();
-				CS2A_PrintToClientT(slot, "%s = %s\n", cvar.GetName(), cur.Get());
+				CS2A_PrintToClient(slot, "%s = %s\n", cvar.GetName(), cur.Get());
 				if (!listener.Buffer().empty())
 				{
 					ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());

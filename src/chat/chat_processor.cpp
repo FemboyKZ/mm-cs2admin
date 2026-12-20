@@ -90,13 +90,6 @@ namespace
 		}
 	}
 
-	// Chat color codes and line breaks, which would let a player recolor the line or fake a second one.
-	std::string StripControlChars(std::string text)
-	{
-		text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return c < 0x20; }), text.end());
-		return text;
-	}
-
 	// The palette color standing in for a team, straight from config.
 	const std::string &TeamColor(int team)
 	{
@@ -147,7 +140,7 @@ bool CS2AChatProcessor::ShouldRender(int slot) const
 	}
 
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	return player && player->connected && !player->fakePlayer;
+	return player && !player->fakePlayer;
 }
 
 void CS2AChatProcessor::PushSay(int slot)
@@ -285,8 +278,8 @@ std::string CS2AChatProcessor::ComposeLine(int slot, const char *message, bool t
 		{"teamcolor", teamColor},
 		// The server's language, the line is composed once for every recipient.
 		{"teamname", CS2A_Translate(-1, TeamName(team))},
-		{"name", player ? StripControlChars(player->name) : ""},
-		{"msg", StripControlChars(body)},
+		{"name", player ? player->name : ""},
+		{"msg", CS2A_StripControlChars(body)},
 	};
 
 	return ExpandTokens(*format, tokens);

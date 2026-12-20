@@ -60,9 +60,7 @@ public:
 
 	using Options = AdminMenuOptions;
 
-	// Acquire the ICS2Menus interface. Call from AllPluginsLoaded().
-	void Init();
-	// Re-resolve the interface. Call from OnPluginLoad / OnPluginUnload.
+	// Resolve the interface. Call from AllPluginsLoaded, OnPluginLoad and OnPluginUnload.
 	void Refresh();
 	// Cancel anything we displayed and drop the pointer. Call from Unload().
 	void Shutdown();

@@ -132,7 +132,7 @@ bool CS2APlugin::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bo
 	g_CS2ACommandSystem.RegisterBuiltinCommands();
 
 	// First, so mm_maps is left to a loaded mm-cs2rockthevote.
-	g_CS2AMapManager.RefreshRtv();
+	RefreshRtv();
 	g_CS2ACommandSystem.RegisterConsoleCommands();
 
 	g_CS2AMapManager.LoadMapList();
@@ -175,7 +175,7 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 
 	ConVar_Unregister();
 
-	// Drop all registered forward callbacks so lambdas captured from other
+	// So no other plugin's lambda runs after this.
 	g_CS2AForwards.Shutdown();
 
 	// Flush and join the Discord worker thread before touching other state.
@@ -233,31 +233,31 @@ public:
 	bool IsPlayerConnected(int slot) override
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p && p->connected;
+		return p != nullptr;
 	}
 
 	const char *GetPlayerName(int slot) override
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return (p && p->connected) ? p->name.c_str() : nullptr;
+		return p ? p->name.c_str() : nullptr;
 	}
 
 	const char *GetPlayerAuthId(int slot) override
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return (p && p->connected) ? p->authid.c_str() : nullptr;
+		return p ? p->authid.c_str() : nullptr;
 	}
 
 	uint64_t GetPlayerSteamID64(int slot) override
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return (p && p->connected) ? p->steamid64 : 0;
+		return p ? p->steamid64 : 0;
 	}
 
 	const char *GetPlayerIP(int slot) override
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return (p && p->connected) ? p->ip.c_str() : nullptr;
+		return p ? p->ip.c_str() : nullptr;
 	}
 
 	bool IsMuted(int slot) override
@@ -351,7 +351,7 @@ void CS2A_RecheckConnectedPlayers()
 	for (int i = 0; i < MAXPLAYERS; i++)
 	{
 		PlayerInfo *p = g_CS2APlayerManager.Get(i);
-		if (!p || !p->connected || p->fakePlayer || !p->inGame)
+		if (!p || p->fakePlayer || !p->inGame)
 		{
 			continue;
 		}
@@ -366,8 +366,8 @@ void CS2A_RecheckConnectedPlayers()
 void CS2APlugin::AllPluginsLoaded()
 {
 	// Resolve the optional mm-cs2menus interface now that all plugins are up.
-	g_AdminMenus.Init();
-	g_CS2AMapManager.RefreshRtv();
+	g_AdminMenus.Refresh();
+	RefreshRtv();
 
 	// Everything is loaded, so any other chat owner has registered its convars by now.
 	g_CS2AForeignPlugins.Refresh();
@@ -538,7 +538,7 @@ void CS2APlugin::OnPluginLoad(PluginId /*id*/)
 	g_AdminMenus.Refresh();
 	// A chat owner may have just loaded, in which case we have to stop owning chat.
 	g_CS2AForeignPlugins.Refresh();
-	g_CS2AMapManager.RefreshRtv();
+	RefreshRtv();
 	g_CS2ADatabase.Refresh();
 }
 
@@ -549,8 +549,14 @@ void CS2APlugin::OnPluginUnload(PluginId id)
 	g_AdminMenus.Refresh();
 	// The departing plugin's convars and interface may still be registered at this point.
 	g_CS2AForeignPlugins.Refresh(id);
-	g_CS2AMapManager.RefreshRtv(id);
+	RefreshRtv(id);
 	g_CS2AForwards.DropOwnedBy(id);
+}
+
+void CS2APlugin::RefreshRtv(PluginId unloading)
+{
+	g_CS2AMapManager.RefreshRtv(unloading);
+	g_CS2ACommandSystem.YieldMapsCommand(g_CS2AMapManager.HasRtv());
 }
 
 void CS2APlugin::LookupServerID(bool allowAutoAdd)
@@ -605,14 +611,12 @@ void CS2APlugin::AddServerRow(const std::string &ip, int port)
 
 	// The panel's mod folder may be cs2 or csgo. No match leaves modid 0.
 	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-	char query[512];
-	snprintf(
-		query, sizeof(query),
+	const std::string query = str::Format(
 		"INSERT INTO %s_servers (ip, port, rcon, modid, enabled) "
 		"VALUES ('%s', %d, '', IFNULL((SELECT mid FROM %s_mods WHERE modfolder IN ('cs2', 'csgo') ORDER BY modfolder = 'cs2' DESC LIMIT 1), 0), 1)",
 		prefix, g_CS2ADatabase.Escape(ip.c_str()).c_str(), port, prefix);
 
-	g_CS2ADatabase.Query(query,
+	g_CS2ADatabase.Query(query.c_str(),
 						 [this](ISQLQuery *result)
 						 {
 							 if (!result)
@@ -686,7 +690,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 										  if (banCount > 0 || muteCount > 0 || gagCount > 0)
 										  {
 											  PlayerInfo *p = g_CS2APlayerManager.Get(slotIdx);
-											  if (p && p->connected && p->steamid64 == steamid64)
+											  if (p && p->steamid64 == steamid64)
 											  {
 												  CS2A_ChatToAdminsT("Player \"%s\" (%s) has %d ban(s), %d mute(s), %d gag(s) on record.\n",
 																	 p->name.c_str(), p->authid.c_str(), banCount, muteCount, gagCount);
@@ -892,10 +896,10 @@ KHook::Return<void> CS2APlugin::Hook_ClientSettingsChanged(IServerGameClients *,
 	}
 	// A post hook, so the game has applied the new settings to the controller by now.
 	CCSPlayerController *controller = CCSPlayerController::FromSlot(slot.Get());
-	const char *name = controller ? controller->GetPlayerName() : nullptr;
-	if (name && *name && player->name != name)
+	const std::string name = controller ? CS2A_StripControlChars(controller->GetPlayerName()) : std::string();
+	if (!name.empty() && player->name != name)
 	{
-		MMU_LOG_INFO("Player \"%s\" (%s) is now \"%s\".\n", player->name.c_str(), player->authid.c_str(), name);
+		MMU_LOG_INFO("Player \"%s\" (%s) is now \"%s\".\n", player->name.c_str(), player->authid.c_str(), name.c_str());
 		player->name = name;
 	}
 	return {KHook::Action::Ignore};
@@ -996,7 +1000,7 @@ void CS2APlugin::OnLateLoad()
 	}
 
 	g_CS2APlayerManager.OnLateLoad();
-	for (int i = 0; i < globals->maxClients; i++)
+	for (int i = 0; i < MAXPLAYERS; i++)
 	{
 		PlayerInfo *player = g_CS2APlayerManager.Get(i);
 		if (!player || player->fakePlayer)

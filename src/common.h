@@ -9,6 +9,7 @@
 #include "utils/chat_colors.h"
 #include "sdk/plugin_globals.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -43,6 +44,13 @@ inline void CS2A_TruncateUtf8(std::string &s, size_t maxBytes)
 		cut--;
 	}
 	s.resize(cut);
+}
+
+// Chat color codes and line breaks, which would let a player recolor a line or fake a second one.
+inline std::string CS2A_StripControlChars(std::string text)
+{
+	text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return c < 0x20; }), text.end());
+	return text;
 }
 
 #endif // _INCLUDE_CS2A_COMMON_H_

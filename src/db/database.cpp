@@ -44,30 +44,7 @@ void CS2ADatabase::Query(const char *query, std::function<void(ISQLQuery *)> cal
 
 std::string CS2ADatabase::Escape(const char *str)
 {
-	if (m_conn.IsConnected())
-	{
-		return m_conn.Escape(str);
-	}
-
-	// A query built while disconnected goes to the offline queue, and the driver's escaper needs a live connection.
-	// A doubled quote reads as a literal quote on both backends. MySQL also treats backslash as an escape, so it gets doubled there.
-	std::string out;
-	for (const char *p = str ? str : ""; *p; p++)
-	{
-		if (*p == '\'')
-		{
-			out += "''";
-		}
-		else if (*p == '\\' && IsMySQL())
-		{
-			out += "\\\\";
-		}
-		else
-		{
-			out += *p;
-		}
-	}
-	return out;
+	return m_conn.Escape(str);
 }
 
 void CS2ADatabase::CreateSchema()
@@ -179,7 +156,7 @@ void CS2ADatabase::CreateSchema()
 	{
 		if (i + 1 < statements.size())
 		{
-			Query(statements[i].c_str(), [](ISQLQuery *) {});
+			Query(statements[i].c_str(), nullptr);
 			continue;
 		}
 		// Logged from the last statement's callback, which only fires once the query actually round-trips.

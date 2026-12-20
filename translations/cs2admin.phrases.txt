@@ -85,10 +85,12 @@
 	"A database write was lost (%s). A ban or block it held lasts only until the server restarts, check the server log.\n"
 	{
 		"en"	"{red}A database write was lost ({default}%s{red}). A ban or block it held lasts only until the server restarts, check the server log.\n"
+		"chi"	"{red}一次数据库写入丢失({default}%s{red})。其中的封禁或禁言只在服务器重启前有效，请检查服务器日志。\n"
 	}
 	"Could not add the ban.\n"
 	{
 		"en"	"{red}Could not add the ban.\n"
+		"chi"	"{red}无法添加封禁。\n"
 	}
 	"Query failed.\n"
 	{
@@ -112,10 +114,10 @@
 		"en"	"{red}A quote is left open.\n"
 		"chi"	"{red}引号未闭合。\n"
 	}
-	"Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), m(onths). 0 = permanent.\n"
+	"Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), mo(nths). 0 = permanent.\n"
 	{
-		"en"	"{red}Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), m(onths). 0 = permanent.\n"
-		"chi"	"{red}无效的时长。请输入分钟数(如 30)或后缀：h(小时)、d(天)、w(周)、m(月)。0 为永久。\n"
+		"en"	"{red}Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), mo(nths). 0 = permanent.\n"
+		"chi"	"{red}无效的时长。请输入分钟数(如 30)或后缀：h(小时)、d(天)、w(周)、mo(月)。0 为永久。\n"
 	}
 
 	// General: target errors
@@ -251,27 +253,52 @@
 		"en"	"%dh ago"
 		"chi"	"%d 小时前"
 	}
+	"%dd ago"
+	{
+		"en"	"%dd ago"
+		"chi"	"%d 天前"
+	}
 
 	// Bans: !ban, !addban, !unban and !banip
-	"Usage: !ban <target> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"Usage: !ban <target> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
 	{
-		"en"	"Usage: !ban <target> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !ban <目标> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"Usage: !ban <target> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !ban <目标> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
-	"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
 	{
-		"en"	"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !addban <SteamID> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !addban <SteamID> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
-	"Usage: !unban <steamid> (STEAM_0:X:Y, SteamID64 or [U:1:X])\n"
+	"Usage: !unban <steamid|ip> (STEAM_0:X:Y, SteamID64, [U:1:X] or an IPv4 address)\n"
 	{
-		"en"	"Usage: !unban <steamid> (STEAM_0:X:Y, SteamID64 or [U:1:X])\n"
-		"chi"	"用法: !unban <SteamID> (STEAM_0:X:Y、SteamID64 或 [U:1:X])\n"
+		"en"	"Usage: !unban <steamid|ip> (STEAM_0:X:Y, SteamID64, [U:1:X] or an IPv4 address)\n"
+		"chi"	"用法: !unban <SteamID|IP> (STEAM_0:X:Y、SteamID64、[U:1:X] 或 IPv4 地址)\n"
 	}
-	"Usage: !banip <ip> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"%s is unbanned.\n"
 	{
-		"en"	"Usage: !banip <ip> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !banip <IP地址> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"{green}%s{default} is unbanned.\n"
+		"chi"	"{green}%s{default} 已解封。\n"
+	}
+	"IP %s is unbanned.\n"
+	{
+		"en"	"IP {green}%s{default} is unbanned.\n"
+		"chi"	"IP {green}%s{default} 已解封。\n"
+	}
+	"Ban added for %s.\n"
+	{
+		"en"	"Ban added for {green}%s{default}.\n"
+		"chi"	"已添加对 {green}%s{default} 的封禁。\n"
+	}
+	"IP %s banned.\n"
+	{
+		"en"	"IP {green}%s{default} banned.\n"
+		"chi"	"IP {green}%s{default} 已被封禁。\n"
+	}
+	"Usage: !banip <ip> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+	{
+		"en"	"Usage: !banip <ip> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !banip <IP地址> time=<时长> [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
 	"Invalid IP address format.\n"
 	{
@@ -369,30 +396,30 @@
 	}
 
 	// Mute, gag and silence: commands
-	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
 	{
-		"en"	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !mute <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !mute <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
 	"Usage: !unmute <target>\n"
 	{
 		"en"	"Usage: !unmute <target>\n"
 		"chi"	"用法: !unmute <目标>\n"
 	}
-	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
 	{
-		"en"	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !gag <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !gag <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
 	"Usage: !ungag <target>\n"
 	{
 		"en"	"Usage: !ungag <target>\n"
 		"chi"	"用法: !ungag <目标>\n"
 	}
-	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
+	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
 	{
-		"en"	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n"
-		"chi"	"用法: !silence <目标> [time=<时长>] [reason=<原因>] (双重禁言：语音+文字；时长单位: 分钟，或 1h/2d/1w/1m)\n"
+		"en"	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+		"chi"	"用法: !silence <目标> [time=<时长>] [reason=<原因>] (双重禁言：语音+文字；时长单位: 分钟，或 1h/2d/1w/1mo)\n"
 	}
 	"Usage: !unsilence <target>\n"
 	{
@@ -444,6 +471,7 @@
 	"You have been silenced for this session.\n"
 	{
 		"en"	"{red}You have been silenced for this session.\n"
+		"chi"	"{red}你在本次会话中已被双重禁言。\n"
 	}
 	"You have been unmuted.\n"
 	{
@@ -537,6 +565,7 @@
 	"%s session-silenced %s.\n"
 	{
 		"en"	"{green}%s{default} session-silenced {green}%s{default}.\n"
+		"chi"	"{green}%s{default} 在本次会话中双重禁言了 {green}%s{default}。\n"
 	}
 	"%s unmuted %s.\n"
 	{
@@ -910,6 +939,7 @@
 	"No maps loaded. mm-cs2rockthevote's map list is empty or still loading.\n"
 	{
 		"en"	"{red}No maps loaded. mm-cs2rockthevote's map list is empty or still loading.\n"
+		"chi"	"{red}未加载地图。mm-cs2rockthevote 的地图列表为空或仍在加载。\n"
 	}
 
 	// Maps: lookup and change errors
@@ -950,55 +980,55 @@
 	}
 
 	// Maps: workshop downloads
-	"Downloading %s, the map will change once it finishes."
+	"Downloading %s, the map will change once it finishes.\n"
 	{
-		"en"	"Downloading {green}%s{default}, the map will change once it finishes."
-		"chi"	"正在下载 {green}%s{default}，下载完成后将换图。"
+		"en"	"Downloading {green}%s{default}, the map will change once it finishes.\n"
+		"chi"	"正在下载 {green}%s{default}，下载完成后将换图。\n"
 	}
-	"Downloading %s... %d%%"
+	"Downloading %s... %d%%\n"
 	{
-		"en"	"Downloading {green}%s{default}... {green}%d%%"
-		"chi"	"正在下载 {green}%s{default}... {green}%d%%"
+		"en"	"Downloading {green}%s{default}... {green}%d%%\n"
+		"chi"	"正在下载 {green}%s{default}... {green}%d%%\n"
 	}
-	"%s could not be downloaded in time. Staying on the current map."
+	"%s could not be downloaded in time. Staying on the current map.\n"
 	{
-		"en"	"%s{red} could not be downloaded in time. Staying on the current map."
-		"chi"	"%s{red} 无法在规定时间内下载。终止换图。"
+		"en"	"%s{red} could not be downloaded in time. Staying on the current map.\n"
+		"chi"	"%s{red} 无法在规定时间内下载。终止换图。\n"
 	}
-	"The server lost its connection to Steam, %s will download once it is back."
+	"The server lost its connection to Steam, %s will download once it is back.\n"
 	{
-		"en"	"The server lost its connection to Steam, {green}%s{default} will download once it is back."
-		"chi"	"服务器与 Steam 的连接已断开，{green}%s{default} 将在连接恢复后下载。"
+		"en"	"The server lost its connection to Steam, {green}%s{default} will download once it is back.\n"
+		"chi"	"服务器与 Steam 的连接已断开，{green}%s{default} 将在连接恢复后下载。\n"
 	}
-	"%s could not be downloaded, the server has no connection to Steam. Staying on the current map."
+	"%s could not be downloaded, the server has no connection to Steam. Staying on the current map.\n"
 	{
-		"en"	"%s{red} could not be downloaded, the server has no connection to Steam. Staying on the current map."
-		"chi"	"%s{red} 无法下载，服务器与 Steam 的连接已断开。终止换图。"
+		"en"	"%s{red} could not be downloaded, the server has no connection to Steam. Staying on the current map.\n"
+		"chi"	"%s{red} 无法下载，服务器与 Steam 的连接已断开。终止换图。\n"
 	}
-	"%s could not be downloaded. Staying on the current map."
+	"%s could not be downloaded. Staying on the current map.\n"
 	{
-		"en"	"%s{red} could not be downloaded. Staying on the current map."
-		"chi"	"%s{red} 无法下载。终止换图。"
+		"en"	"%s{red} could not be downloaded. Staying on the current map.\n"
+		"chi"	"%s{red} 无法下载。终止换图。\n"
 	}
-	"Workshop item %s was not found or is not a CS2 map."
+	"Workshop item %s was not found or is not a CS2 map.\n"
 	{
-		"en"	"{red}Workshop item {default}%s{red} was not found or is not a CS2 map."
-		"chi"	"{red}工作坊项目 {default}%s{red} 未找到或不是 CS2 地图。"
+		"en"	"{red}Workshop item {default}%s{red} was not found or is not a CS2 map.\n"
+		"chi"	"{red}工作坊项目 {default}%s{red} 未找到或不是 CS2 地图。\n"
 	}
-	"%s is not installed and no download could be started."
+	"%s is not installed and no download could be started.\n"
 	{
-		"en"	"%s{red} is not installed and no download could be started."
-		"chi"	"%s{red} 未安装且无法开始下载。"
+		"en"	"%s{red} is not installed and no download could be started.\n"
+		"chi"	"%s{red} 未安装且无法开始下载。\n"
 	}
-	"Map change to %s failed."
+	"Map change to %s failed.\n"
 	{
-		"en"	"{red}Map change to {default}%s{red} failed."
-		"chi"	"{red}地图更改为 {default}%s{red} 失败。"
+		"en"	"{red}Map change to {default}%s{red} failed.\n"
+		"chi"	"{red}地图更改为 {default}%s{red} 失败。\n"
 	}
-	"Vote skipped, the map is already changing to %s."
+	"Vote skipped, the map is already changing to %s.\n"
 	{
-		"en"	"Vote skipped, the map is already changing to {green}%s{default}."
-		"chi"	"投票被跳过，地图已在更改中 {green}%s{default}。"
+		"en"	"Vote skipped, the map is already changing to {green}%s{default}.\n"
+		"chi"	"投票被跳过，地图已在更改中 {green}%s{default}。\n"
 	}
 
 	// Server commands: !rcon, !execcfg, !entfire and !reloadadmins
@@ -1087,6 +1117,7 @@
 	"Unknown weapon '%s'.\n"
 	{
 		"en"	"{red}Unknown weapon '{default}%s{red}'.\n"
+		"chi"	"{red}未知武器 '{default}%s{red}'。\n"
 	}
 	"Usage: !strip <target>\n"
 	{
@@ -1411,14 +1442,17 @@
 	"Counter-Terrorist"
 	{
 		"en"	"Counter-Terrorist"
+		"chi"	"反恐精英"
 	}
 	"Terrorist"
 	{
 		"en"	"Terrorist"
+		"chi"	"恐怖分子"
 	}
 	"Spectator"
 	{
 		"en"	"Spectator"
+		"chi"	"观察者"
 	}
 	"Dead"
 	{

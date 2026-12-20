@@ -2,14 +2,16 @@
 #include "utils/log.h"
 #include "utils/str.h"
 #include "src/common.h"
+#include "utils/kv_parser.h"
 
 #include <fstream>
 #include <sstream>
+#include <vector>
 #include <cctype>
-#include <cstring>
 #include <cstdio>
+#include <cstdlib>
 
-// Blanks out /* */ blocks, which the line-based loaders below would read as live config.
+// Blanks out /* */ blocks, which the line-based loader below would read as live config.
 static bool OpenConfig(const char *path, std::istringstream &out)
 {
 	std::ifstream file(path);
@@ -64,155 +66,134 @@ static bool OpenConfig(const char *path, std::istringstream &out)
 	return true;
 }
 
-static std::string ParseQuotedToken(const std::string &line, size_t &pos)
+namespace
 {
-	while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t'))
+	// A tree, since kv::ParseSection names only the innermost section and group overrides need their group's.
+	struct KvNode
 	{
-		pos++;
-	}
-	if (pos >= line.size() || line[pos] != '"')
-	{
-		return "";
-	}
-	pos++; // skip opening quote
-	size_t start = pos;
-	while (pos < line.size() && line[pos] != '"')
-	{
-		pos++;
-	}
-	std::string val = line.substr(start, pos - start);
-	if (pos < line.size())
-	{
-		pos++; // skip closing quote
-	}
-	return val;
-}
+		std::string key;
+		std::string value;
+		bool section = false;
+		std::vector<KvNode> children;
+	};
 
-// Simple KeyValues-like parser for admins.cfg
-// Format:
-// "Admins"
-// {
-//     "AdminName"
-//     {
-//         "identity"    "STEAM_0:1:12345"
-//         "flags"       "abcde"
-//         "immunity"    "100"
-//         "group"       "Full Admin"
-//     }
-// }
+	void ReadChildren(std::istream &in, std::vector<KvNode> &out)
+	{
+		kv::Token tok = kv::NextToken(in);
+		while (tok.kind != kv::TokenType::EndOfFile && tok.kind != kv::TokenType::CloseBrace)
+		{
+			if (tok.kind != kv::TokenType::String)
+			{
+				tok = kv::NextToken(in);
+				continue;
+			}
+			KvNode node;
+			node.key = tok.value;
+			kv::Token next = kv::NextToken(in);
+			if (next.kind == kv::TokenType::OpenBrace)
+			{
+				node.section = true;
+				ReadChildren(in, node.children);
+			}
+			else if (next.kind == kv::TokenType::String)
+			{
+				node.value = next.value;
+			}
+			else
+			{
+				// Dropped rather than read as "", which would open an override to everyone.
+				MMU_LOG_WARN("Config: \"%s\" has no value.\n", node.key.c_str());
+				tok = next;
+				continue;
+			}
+			out.push_back(std::move(node));
+			tok = kv::NextToken(in);
+		}
+	}
+
+	bool LoadEntries(const char *path, std::vector<KvNode> &entries)
+	{
+		std::ifstream file(path);
+		if (!file.is_open())
+		{
+			return false;
+		}
+		std::vector<KvNode> roots;
+		ReadChildren(file, roots);
+		for (KvNode &root : roots)
+		{
+			for (KvNode &child : root.children)
+			{
+				entries.push_back(std::move(child));
+			}
+		}
+		return true;
+	}
+
+	std::string ConfigPath(const char *file)
+	{
+		char path[512];
+		snprintf(path, sizeof(path), "%s/cfg/cs2admin/%s", g_SMAPI->GetBaseDir(), file);
+		return path;
+	}
+} // namespace
+
+// "Admins" { "AdminName" { "identity" "STEAM_0:1:12345" "flags" "abcde" "immunity" "100" "group" "Full Admin" "password" "..." } }
 void CS2AAdminManager::LoadFlatFileAdmins()
 {
 	m_flatFileAdmins.clear();
 
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/cs2admin/admins.cfg", g_SMAPI->GetBaseDir());
-
-	std::istringstream file;
-	if (!OpenConfig(path, file))
+	const std::string path = ConfigPath("admins.cfg");
+	std::vector<KvNode> entries;
+	if (!LoadEntries(path.c_str(), entries))
 	{
-		MMU_LOG_INFO("No flat-file admins found at %s (this is normal if you only use DB admins).\n", path);
+		MMU_LOG_INFO("No flat-file admins found at %s (this is normal if you only use DB admins).\n", path.c_str());
 		return;
 	}
 
-	std::string line;
-	int depth = 0;
-	std::string currentAdminName;
-	AdminEntry currentEntry;
-	bool inAdmin = false;
-
-	while (std::getline(file, line))
+	for (const KvNode &node : entries)
 	{
-		size_t start = line.find_first_not_of(" \t\r\n");
-		if (start == std::string::npos)
+		if (!node.section)
 		{
 			continue;
 		}
-		line = line.substr(start);
-
-		if (line.empty() || line[0] == '/' || line[0] == '#')
+		AdminEntry entry;
+		for (const KvNode &kvp : node.children)
 		{
-			continue;
-		}
-
-		if (line[0] == '{')
-		{
-			depth++;
-			continue;
-		}
-
-		if (line[0] == '}')
-		{
-			depth--;
-			if (depth == 1 && inAdmin)
-			{
-				if (!currentEntry.identity.empty())
-				{
-					std::string normalized = NormalizeAuthId(currentEntry.identity);
-					if (!normalized.empty())
-					{
-						currentEntry.identity = normalized;
-						currentEntry.steamid64 = ParseSteamID64(normalized);
-						currentEntry.name = currentAdminName;
-						currentEntry.fromDatabase = false;
-						m_flatFileAdmins[normalized] = currentEntry;
-					}
-				}
-				inAdmin = false;
-				currentEntry = {};
-			}
-			continue;
-		}
-
-		// Parse keyvalue pairs: "key" "value"
-		if (depth == 1)
-		{
-			std::string stripped = line;
-			if (stripped.front() == '"')
-			{
-				size_t end = stripped.find('"', 1);
-				if (end != std::string::npos)
-				{
-					currentAdminName = stripped.substr(1, end - 1);
-					inAdmin = true;
-					currentEntry = {};
-				}
-			}
-		}
-		else if (depth == 2 && inAdmin)
-		{
-			size_t pos = 0;
-			std::string key = ParseQuotedToken(line, pos);
-			std::string value = ParseQuotedToken(line, pos);
-
-			if (key.empty())
-			{
-				continue;
-			}
-
-			std::string keyLower = str::ToLower(key);
-
+			const std::string key = str::ToLower(kvp.key);
 			// Not "auth", SourceMod's key for the method.
-			if (keyLower == "identity" || keyLower == "steam")
+			if (key == "identity" || key == "steam")
 			{
-				currentEntry.identity = value;
+				entry.identity = kvp.value;
 			}
-			else if (keyLower == "flags")
+			else if (key == "flags")
 			{
-				currentEntry.flags = FlagsFromString(value.c_str());
+				entry.flags = FlagsFromString(kvp.value.c_str());
 			}
-			else if (keyLower == "immunity")
+			else if (key == "immunity")
 			{
-				currentEntry.immunity = std::atoi(value.c_str());
+				entry.immunity = std::atoi(kvp.value.c_str());
 			}
-			else if (keyLower == "group")
+			else if (key == "group")
 			{
-				AddGroup(currentEntry.groups, value);
+				AddGroup(entry.groups, kvp.value);
 			}
-			else if (keyLower == "password")
+			else if (key == "password")
 			{
-				currentEntry.password = value;
+				entry.password = kvp.value;
 			}
 		}
+
+		std::string normalized = NormalizeAuthId(entry.identity);
+		if (normalized.empty())
+		{
+			continue;
+		}
+		entry.identity = normalized;
+		entry.steamid64 = ParseSteamID64(normalized);
+		entry.name = node.key;
+		entry.fromDatabase = false;
+		m_flatFileAdmins[normalized] = entry;
 	}
 
 	MMU_LOG_INFO("Loaded %zu admin(s) from flat file.\n", m_flatFileAdmins.size());
@@ -427,169 +408,66 @@ void CS2AAdminManager::LoadSimpleAdmins()
 	}
 }
 
-// Load SM-compatible admin_groups.cfg (KeyValues format)
-// Format:
-// "Groups"
-// {
-//     "Full Admins"
-//     {
-//         "flags"       "abcde"
-//         "immunity"    "99"
-//
-//         "Overrides"
-//         {
-//             "sm_ban"    "allow"
-//             "sm_kick"   "deny"
-//         }
-//     }
-// }
+// "Groups" { "Full Admins" { "flags" "abcde" "immunity" "99" "Overrides" { "sm_ban" "allow" "@basebans" "deny" } } }
 void CS2AAdminManager::LoadFlatFileGroups()
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/cs2admin/admin_groups.cfg", g_SMAPI->GetBaseDir());
-
-	std::istringstream file;
-	if (!OpenConfig(path, file))
+	std::vector<KvNode> entries;
+	if (!LoadEntries(ConfigPath("admin_groups.cfg").c_str(), entries))
 	{
 		return;
 	}
 
-	std::string line;
-	int depth = 0;
-	std::string currentGroupName;
-	AdminGroup currentGroup;
-	bool inGroup = false;
-	bool inOverrides = false;
 	int count = 0;
-
-	while (std::getline(file, line))
+	for (const KvNode &node : entries)
 	{
-		size_t start = line.find_first_not_of(" \t\r\n");
-		if (start == std::string::npos)
+		if (!node.section || node.key.empty())
 		{
 			continue;
 		}
-		line = line.substr(start);
-
-		if (line.empty() || line[0] == '/' || line[0] == '#')
+		AdminGroup group;
+		group.name = node.key;
+		for (const KvNode &kvp : node.children)
 		{
-			continue;
-		}
-
-		if (line[0] == '{')
-		{
-			depth++;
-			continue;
-		}
-
-		if (line[0] == '}')
-		{
-			depth--;
-			if (depth == 2 && inOverrides)
+			const std::string key = str::ToLower(kvp.key);
+			if (key == "flags")
 			{
-				inOverrides = false;
+				group.flags = FlagsFromString(kvp.value.c_str());
 			}
-			else if (depth == 1 && inGroup)
+			else if (key == "immunity")
 			{
-				if (!currentGroupName.empty())
+				group.immunity = std::atoi(kvp.value.c_str());
+			}
+			else if (key == "overrides" && kvp.section)
+			{
+				for (const KvNode &ov : kvp.children)
 				{
-					count++;
-					auto it = m_loadingGroups.find(currentGroupName);
-					if (it == m_loadingGroups.end())
+					if (ov.key.empty() || ov.value.empty())
 					{
-						currentGroup.name = currentGroupName;
-						m_loadingGroups[currentGroupName] = currentGroup;
+						continue;
 					}
-					else
-					{
-						// Merge: flat-file flags additive, immunity takes max
-						it->second.flags |= currentGroup.flags;
-						if (currentGroup.immunity > it->second.immunity)
-						{
-							it->second.immunity = currentGroup.immunity;
-						}
-						// Merge overrides (flat-file overrides don't clobber DB ones)
-						for (auto &ov : currentGroup.overrides)
-						{
-							if (it->second.overrides.find(ov.first) == it->second.overrides.end())
-							{
-								it->second.overrides[ov.first] = ov.second;
-							}
-						}
-					}
+					OverrideRule rule = str::ToLower(ov.value) == "allow" ? Command_Allow : Command_Deny;
+					group.overrides[ov.key[0] == '@' ? GroupOverrideKey(ov.key.substr(1)) : CommandOverrideKey(ov.key)] = rule;
 				}
-				inGroup = false;
-				currentGroup = {};
 			}
+		}
+
+		count++;
+		auto it = m_loadingGroups.find(group.name);
+		if (it == m_loadingGroups.end())
+		{
+			m_loadingGroups[group.name] = group;
 			continue;
 		}
-
-		size_t pos = 0;
-
-		if (depth == 1)
+		// Merge: flat-file flags additive, immunity takes max
+		it->second.flags |= group.flags;
+		if (group.immunity > it->second.immunity)
 		{
-			std::string name = ParseQuotedToken(line, pos);
-			if (!name.empty())
-			{
-				currentGroupName = name;
-				inGroup = true;
-				currentGroup = {};
-			}
+			it->second.immunity = group.immunity;
 		}
-		else if (depth == 2 && inGroup && !inOverrides)
+		// Merge overrides (flat-file overrides don't clobber DB ones)
+		for (const auto &ov : group.overrides)
 		{
-			std::string key = ParseQuotedToken(line, pos);
-			if (key.empty())
-			{
-				continue;
-			}
-
-			std::string keyLower = str::ToLower(key);
-
-			if (keyLower == "overrides")
-			{
-				inOverrides = true;
-				// The next '{' will bump depth to 3
-				continue;
-			}
-
-			std::string value = ParseQuotedToken(line, pos);
-
-			if (keyLower == "flags")
-			{
-				currentGroup.flags = FlagsFromString(value.c_str());
-			}
-			else if (keyLower == "immunity")
-			{
-				currentGroup.immunity = std::atoi(value.c_str());
-			}
-		}
-		else if (depth == 3 && inGroup && inOverrides)
-		{
-			// Override entries: "command_name" "allow/deny"
-			std::string cmdName = ParseQuotedToken(line, pos);
-			std::string access = ParseQuotedToken(line, pos);
-
-			if (cmdName.empty() || access.empty())
-			{
-				continue;
-			}
-
-			std::string accessLower = str::ToLower(access);
-
-			OverrideRule rule = (accessLower == "allow") ? Command_Allow : Command_Deny;
-
-			// Determine type: if name starts with '@', it's a command group
-			if (cmdName[0] == '@')
-			{
-				std::string key = GroupOverrideKey(cmdName.substr(1));
-				currentGroup.overrides[key] = rule;
-			}
-			else
-			{
-				std::string key = CommandOverrideKey(cmdName);
-				currentGroup.overrides[key] = rule;
-			}
+			it->second.overrides.insert(ov);
 		}
 	}
 
@@ -599,163 +477,53 @@ void CS2AAdminManager::LoadFlatFileGroups()
 	}
 }
 
-// Load SM-compatible admin_overrides.cfg (KeyValues format)
-// Format:
-// "Overrides"
-// {
-//     "sm_ban"
-//     {
-//         "type"    "command"
-//         "flag"    "d"
-//     }
-//
-//     // Or simple form: "command_name" "flag_string"
-//     "sm_kick"    "c"
-// }
+// "Overrides" { "sm_kick" "c" "@basebans" "d" "sm_ban" { "type" "command" "flag" "d" } }
+// Empty flags open the command to everyone.
 void CS2AAdminManager::LoadFlatFileOverrides()
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/cs2admin/admin_overrides.cfg", g_SMAPI->GetBaseDir());
-
-	std::istringstream file;
-	if (!OpenConfig(path, file))
+	std::vector<KvNode> entries;
+	if (!LoadEntries(ConfigPath("admin_overrides.cfg").c_str(), entries))
 	{
 		return;
 	}
 
-	std::string line;
-	int depth = 0;
-	std::string currentName;
-	std::string currentType;
-	std::string currentFlag;
-	// An empty flag string still counts.
-	bool hasFlag = false;
-	bool inOverride = false;
-
 	int count = 0;
-
-	while (std::getline(file, line))
+	for (const KvNode &node : entries)
 	{
-		size_t start = line.find_first_not_of(" \t\r\n");
-		if (start == std::string::npos)
+		if (node.key.empty())
 		{
 			continue;
 		}
-		line = line.substr(start);
-
-		if (line.empty() || line[0] == '/' || line[0] == '#')
+		bool group = node.key[0] == '@';
+		std::string name = group ? node.key.substr(1) : node.key;
+		std::string flags = node.value;
+		if (node.section)
 		{
-			continue;
-		}
-
-		if (line[0] == '{')
-		{
-			depth++;
-			continue;
-		}
-
-		if (line[0] == '}')
-		{
-			depth--;
-			if (depth == 1 && inOverride)
+			bool hasFlag = false;
+			for (const KvNode &kvp : node.children)
 			{
-				if (!currentName.empty() && hasFlag)
+				const std::string key = str::ToLower(kvp.key);
+				if (key == "type")
 				{
-					std::string typeLower = str::ToLower(currentType);
-
-					std::string key;
-					if (typeLower == "group")
-					{
-						key = GroupOverrideKey(currentName);
-					}
-					else
-					{
-						key = CommandOverrideKey(currentName);
-					}
-
-					// First entry for a key wins. The DB load runs later and overwrites it.
-					if (m_loadingGlobalOverrides.find(key) == m_loadingGlobalOverrides.end())
-					{
-						m_loadingGlobalOverrides[key] = FlagsFromString(currentFlag.c_str());
-						count++;
-					}
+					group = str::ToLower(kvp.value) == "group";
 				}
-				inOverride = false;
-				currentName.clear();
-				currentType = "command";
-				currentFlag.clear();
-				hasFlag = false;
+				else if (key == "flag" || key == "flags")
+				{
+					flags = kvp.value;
+					hasFlag = true;
+				}
 			}
-			continue;
-		}
-
-		size_t pos = 0;
-
-		if (depth == 1)
-		{
-			std::string name = ParseQuotedToken(line, pos);
-			if (name.empty())
+			if (!hasFlag)
 			{
 				continue;
 			}
-
-			// Check if there's a value on the same line (simple form). Empty flags open the command.
-			size_t valueStart = line.find_first_not_of(" \t", pos);
-			bool hasValue = valueStart != std::string::npos && line[valueStart] == '"';
-			std::string value = ParseQuotedToken(line, pos);
-			if (hasValue)
-			{
-				// Simple form: "command_name" "flag"
-				// Determine type by @ prefix
-				std::string key;
-				if (name[0] == '@')
-				{
-					key = GroupOverrideKey(name.substr(1));
-				}
-				else
-				{
-					key = CommandOverrideKey(name);
-				}
-
-				if (m_loadingGlobalOverrides.find(key) == m_loadingGlobalOverrides.end())
-				{
-					m_loadingGlobalOverrides[key] = FlagsFromString(value.c_str());
-					count++;
-				}
-			}
-			else
-			{
-				// Block form. name only, expect { on next line
-				currentName = name;
-				currentType = "command";
-				currentFlag.clear();
-				hasFlag = false;
-				inOverride = true;
-			}
+			name = node.key;
 		}
-		else if (depth == 2 && inOverride)
+
+		// First entry for a key wins. The DB load ran before and its entries stay.
+		if (m_loadingGlobalOverrides.emplace(group ? GroupOverrideKey(name) : CommandOverrideKey(name), FlagsFromString(flags.c_str())).second)
 		{
-			std::string key = ParseQuotedToken(line, pos);
-			size_t valueStart = line.find_first_not_of(" \t", pos);
-			bool hasValue = valueStart != std::string::npos && line[valueStart] == '"';
-			std::string value = ParseQuotedToken(line, pos);
-
-			if (key.empty())
-			{
-				continue;
-			}
-
-			std::string keyLower = str::ToLower(key);
-
-			if (keyLower == "type")
-			{
-				currentType = value;
-			}
-			else if ((keyLower == "flag" || keyLower == "flags") && hasValue)
-			{
-				currentFlag = value;
-				hasFlag = true;
-			}
+			count++;
 		}
 	}
 

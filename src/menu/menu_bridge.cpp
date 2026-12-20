@@ -84,10 +84,6 @@ bool AdminMenuBridge::ShowMenu(int slot, const char *title, const std::vector<Ad
 		out.section = item.section;
 		out.image = item.image;
 		out.disabled = item.disabled;
-		if (item.pinned && spec.pinned.empty())
-		{
-			spec.pinned = item.info;
-		}
 		spec.items.push_back(std::move(out));
 	}
 	// The caller gets each item's info tag back, so flow code doesn't track indices itself.

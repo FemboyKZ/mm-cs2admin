@@ -1,5 +1,6 @@
 #include "print_utils.h"
 #include "utils/log.h"
+#include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
@@ -44,11 +45,7 @@ static mmu::ChatPrinter &Printer()
 }
 
 MMU_PRINT_SLOT_FN(CS2A_PrintToClient, Printer().ClientConsoleV(slot, fmt, args))
-MMU_PRINT_GLOBAL_FN(CS2A_PrintToAll, Printer().ConsoleToAllV(fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_PrintToChat, Printer().ChatToSlotV(slot, fmt, args))
-// Callers embed the prefix themselves.
-MMU_PRINT_GLOBAL_FN(CS2A_ChatToAll, Printer().ChatToAllV(fmt, args, false))
-MMU_PRINT_GLOBAL_FN(CS2A_ChatToAdmins, Printer().ChatToPredV(&SlotIsAdmin, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_ReplyToCommand, Printer().ReplyV(slot, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_PrintToClientT, Printer().ClientConsoleTV(slot, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_PrintToChatT, Printer().ChatToSlotTV(slot, fmt, args))
@@ -56,7 +53,7 @@ MMU_PRINT_GLOBAL_FN(CS2A_ChatToAllT, Printer().ChatToAllTV(fmt, args))
 MMU_PRINT_GLOBAL_FN(CS2A_ChatToAdminsT, Printer().ChatToPredTV(&SlotIsAdmin, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_ReplyToCommandT, Printer().ReplyTV(slot, fmt, args))
 
-void CS2A_LogAction(int adminSlot, const char *message)
+void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 {
 	if (!g_CS2ADatabase.IsConnected())
 	{
@@ -77,12 +74,10 @@ void CS2A_LogAction(int adminSlot, const char *message)
 		}
 	}
 
-	char query[2048];
 	long long now = (long long)std::time(nullptr);
-	snprintf(query, sizeof(query),
-			 "INSERT INTO %s_log (type, title, message, function, query, aid, host, created) "
-			 "VALUES ('m', 'Admin Command', '%s', 'cs2admin', '', %d, '', %lld)",
-			 prefix.c_str(), escapedMsg.c_str(), aid, now);
+	std::string query = str::Format("INSERT INTO %s_log (type, title, message, function, query, aid, host, created) "
+									"VALUES ('m', '%s', '%s', 'cs2admin', '', %d, '', %lld)",
+									prefix.c_str(), g_CS2ADatabase.Escape(title).c_str(), escapedMsg.c_str(), aid, now);
 
-	g_CS2ADatabase.Query(query, nullptr);
+	g_CS2ADatabase.Query(query.c_str(), nullptr);
 }

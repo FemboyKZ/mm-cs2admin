@@ -2,11 +2,13 @@
 #include "utils/log.h"
 #include "src/common.h"
 #include "src/db/database.h"
+#include "src/utils/print_utils.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
 #include <fstream>
 #include <cstdio>
+#include <filesystem>
 
 CS2AOfflineQueue g_CS2AOfflineQueue;
 
@@ -14,11 +16,24 @@ static const char *QUEUE_DELIMITER = "---END_QUERY---";
 // Ahead of an entry's query, when it has a note.
 static const std::string QUEUE_NOTE = "---NOTE---\t";
 
+static std::string QueuePath()
+{
+	char path[512];
+	snprintf(path, sizeof(path), "%s/addons/cs2admin/queue.txt", g_SMAPI->GetBaseDir());
+	return path;
+}
+
+static void ReportLostWrite(const char *why, const std::string &query)
+{
+	MMU_LOG_ERROR("Database write lost (%s): %s\n", why, query.c_str());
+	CS2A_ChatToAdminsT("A database write was lost (%s). A ban or block it held lasts only until the server restarts, check the server log.\n", why);
+}
+
 void CS2AOfflineQueue::Submit(const std::string &query, std::function<void()> onWritten, std::string note)
 {
 	if (m_entries.size() >= MAX_QUEUE_SIZE)
 	{
-		MMU_LOG_WARN("Offline queue full (%zu items), dropping query.\n", m_entries.size());
+		ReportLostWrite("queue full", query);
 		return;
 	}
 
@@ -101,7 +116,7 @@ void CS2AOfflineQueue::ProcessQueue()
 
 		if (entry.attempts >= MAX_ATTEMPTS)
 		{
-			MMU_LOG_WARN("Dropping queued query after %d failed attempts: %s\n", entry.attempts, entry.query.c_str());
+			ReportLostWrite("too many failed attempts", entry.query);
 			m_entries.erase(m_entries.begin() + i);
 			dropped++;
 			continue;
@@ -128,35 +143,42 @@ void CS2AOfflineQueue::ProcessQueue()
 	}
 }
 
-void CS2AOfflineQueue::SaveToFile()
+void CS2AOfflineQueue::SaveToFile() const
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/addons/cs2admin/queue.txt", g_SMAPI->GetBaseDir());
+	// Through a symlink to its target, which a server may keep on a volume that outlives it.
+	std::error_code ec;
+	const std::filesystem::path target = std::filesystem::weakly_canonical(QueuePath(), ec);
+	const std::string path = ec ? QueuePath() : target.string();
+	const std::string tmpPath = path + ".tmp";
 
-	// An empty queue truncates the file and leaves it in place.
-	// Removing it would unlink a symlinked queue.txt, and the target would keep its entries and replay them on every start.
-	std::ofstream file(path, std::ios::trunc);
-	if (!file.is_open())
 	{
-		return;
+		std::ofstream file(tmpPath, std::ios::trunc);
+		for (const Entry &entry : m_entries)
+		{
+			if (!entry.note.empty())
+			{
+				file << QUEUE_NOTE << entry.note << "\n";
+			}
+			file << entry.query << "\n" << QUEUE_DELIMITER << "\n";
+		}
+		if (!file)
+		{
+			MMU_LOG_WARN("Could not write the offline queue to %s\n", tmpPath.c_str());
+			return;
+		}
 	}
 
-	for (const Entry &entry : m_entries)
+	// Via rename, so a crash mid-write can't leave a truncated journal.
+	std::remove(path.c_str());
+	if (std::rename(tmpPath.c_str(), path.c_str()) != 0)
 	{
-		if (!entry.note.empty())
-		{
-			file << QUEUE_NOTE << entry.note << "\n";
-		}
-		file << entry.query << "\n" << QUEUE_DELIMITER << "\n";
+		MMU_LOG_WARN("Could not replace the offline queue %s\n", path.c_str());
 	}
 }
 
 void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/addons/cs2admin/queue.txt", g_SMAPI->GetBaseDir());
-
-	std::ifstream file(path);
+	std::ifstream file(QueuePath());
 	if (!file.is_open())
 	{
 		return;

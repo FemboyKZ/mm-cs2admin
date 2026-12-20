@@ -22,8 +22,6 @@ struct AdminMenuItem
 	// Grid tile icon, like "ak47".
 	std::string image;
 	std::string subtext;
-	// Showcase: the wide button under the image on every tab. One per menu.
-	bool pinned = false;
 };
 
 // One row of a form: a Choice over options, or a Toggle when options is empty.

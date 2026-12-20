@@ -6,6 +6,7 @@
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/player/player_manager.h"
+#include "src/utils/duration.h"
 #include "version_gen.h"
 
 #include "tier0/convar.h"
@@ -151,6 +152,33 @@ void CS2ADiscord::NotifyAdminAction(const char *adminName, const char *action, c
 	}
 
 	SendEmbedMessage("Admin Action", desc.c_str(), color, g_CS2AConfig.discord.footerText.c_str());
+}
+
+CS2ADiscord::Subject CS2ADiscord::Capture(int adminSlot, int targetSlot)
+{
+	Subject subject;
+	subject.adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
+	if (PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot))
+	{
+		subject.adminSteamid64 = admin->steamid64;
+	}
+	if (PlayerInfo *player = g_CS2APlayerManager.Get(targetSlot))
+	{
+		subject.name = player->name;
+		subject.steamid64 = player->steamid64;
+	}
+	return subject;
+}
+
+void CS2ADiscord::NotifyOnPlayer(const char *action, const Subject &subject, const char *reason, int durationMinutes)
+{
+	NotifyAdminAction(subject.adminName.c_str(), action, subject.name.c_str(), reason, durationMinutes, subject.adminSteamid64, subject.steamid64);
+}
+
+void CS2ADiscord::NotifyOnText(int adminSlot, const char *action, const char *target, const char *reason, int durationMinutes, const char *output)
+{
+	Subject admin = Capture(adminSlot, -1);
+	NotifyAdminAction(admin.adminName.c_str(), action, target, reason, durationMinutes, admin.adminSteamid64, 0, output);
 }
 
 void CS2ADiscord::NotifyReport(const char *reporterName, const char *targetName, const char *reason, uint64_t reporterSteamid64,

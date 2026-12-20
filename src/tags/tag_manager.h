@@ -19,7 +19,8 @@ enum class TagMatch
 
 struct TagDef
 {
-	std::string id; // section name, what !tag takes and what the DB stores
+	std::string id;  // section name, what !tag takes and what the DB stores
+	std::string key; // id lowercased, for lookups
 	TagMatch match = TagMatch::Flag;
 	// Highest wins when a player matches several tags and hasn't picked one.
 	int priority = 0;
@@ -28,7 +29,7 @@ struct TagDef
 	uint64_t steamid64 = 0;
 	std::string ip;
 	uint32_t flags = 0;
-	std::string group;
+	std::string group; // lowercased
 	int immunity = 0;
 
 	std::string chatTag;   // {tag}, color tags allowed

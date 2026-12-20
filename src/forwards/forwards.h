@@ -101,6 +101,31 @@ public:
 		return m_onClientAuthorized.Add(owner, std::move(callback));
 	}
 
+	ForwardHandle RegisterOnAddBan(PluginId owner, OnAddBanFn callback) override
+	{
+		return m_onAddBan.Add(owner, std::move(callback));
+	}
+
+	ForwardHandle RegisterOnBanIP(PluginId owner, OnBanIPFn callback) override
+	{
+		return m_onBanIP.Add(owner, std::move(callback));
+	}
+
+	ForwardHandle RegisterOnUnbanIP(PluginId owner, OnUnbanIPFn callback) override
+	{
+		return m_onUnbanIP.Add(owner, std::move(callback));
+	}
+
+	ForwardHandle RegisterOnClientPostAdminCheck(PluginId owner, OnClientPostAdminCheckFn callback) override
+	{
+		return m_onClientPostAdminCheck.Add(owner, std::move(callback));
+	}
+
+	ForwardHandle RegisterOnAdminsReloaded(PluginId owner, OnAdminsReloadedFn callback) override
+	{
+		return m_onAdminsReloaded.Add(owner, std::move(callback));
+	}
+
 	void UnregisterOnBanPlayer(ForwardHandle h) override
 	{
 		m_onBanPlayer.Remove(h);
@@ -181,6 +206,31 @@ public:
 		m_onClientAuthorized.Remove(h);
 	}
 
+	void UnregisterOnAddBan(ForwardHandle h) override
+	{
+		m_onAddBan.Remove(h);
+	}
+
+	void UnregisterOnBanIP(ForwardHandle h) override
+	{
+		m_onBanIP.Remove(h);
+	}
+
+	void UnregisterOnUnbanIP(ForwardHandle h) override
+	{
+		m_onUnbanIP.Remove(h);
+	}
+
+	void UnregisterOnClientPostAdminCheck(ForwardHandle h) override
+	{
+		m_onClientPostAdminCheck.Remove(h);
+	}
+
+	void UnregisterOnAdminsReloaded(ForwardHandle h) override
+	{
+		m_onAdminsReloaded.Remove(h);
+	}
+
 	// Fire forwards. Blockable ones return true if any callback blocked.
 
 	bool FireOnBanPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason)
@@ -211,6 +261,31 @@ public:
 	bool FireOnSilencePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason)
 	{
 		return m_onSilencePlayer.Fire(targetSlot, adminSlot, timeMinutes, reason);
+	}
+
+	bool FireOnAddBan(const char *authid, int adminSlot, int timeMinutes, const char *reason)
+	{
+		return m_onAddBan.Fire(authid, adminSlot, timeMinutes, reason);
+	}
+
+	bool FireOnBanIP(const char *ip, int adminSlot, int timeMinutes, const char *reason)
+	{
+		return m_onBanIP.Fire(ip, adminSlot, timeMinutes, reason);
+	}
+
+	void FireOnUnbanIP(const char *ip, int adminSlot)
+	{
+		m_onUnbanIP.Fire(ip, adminSlot);
+	}
+
+	void FireOnClientPostAdminCheck(int slot)
+	{
+		m_onClientPostAdminCheck.Fire(slot);
+	}
+
+	void FireOnAdminsReloaded()
+	{
+		m_onAdminsReloaded.Fire();
 	}
 
 	bool FireOnMapChange(const char *mapName, int adminSlot)
@@ -283,6 +358,11 @@ private:
 		f(m_onClientConnected);
 		f(m_onClientDisconnect);
 		f(m_onClientAuthorized);
+		f(m_onAddBan);
+		f(m_onBanIP);
+		f(m_onUnbanIP);
+		f(m_onClientPostAdminCheck);
+		f(m_onAdminsReloaded);
 	}
 
 	mmu::ForwardList<OnBanPlayerFn> m_onBanPlayer;
@@ -301,6 +381,11 @@ private:
 	mmu::ForwardList<OnClientConnectedFn> m_onClientConnected;
 	mmu::ForwardList<OnClientDisconnectFn> m_onClientDisconnect;
 	mmu::ForwardList<OnClientAuthorizedFn> m_onClientAuthorized;
+	mmu::ForwardList<OnAddBanFn> m_onAddBan;
+	mmu::ForwardList<OnBanIPFn> m_onBanIP;
+	mmu::ForwardList<OnUnbanIPFn> m_onUnbanIP;
+	mmu::ForwardList<OnClientPostAdminCheckFn> m_onClientPostAdminCheck;
+	mmu::ForwardList<OnAdminsReloadedFn> m_onAdminsReloaded;
 };
 
 extern CS2AForwards g_CS2AForwards;

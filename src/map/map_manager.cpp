@@ -25,14 +25,9 @@ namespace fs = std::filesystem;
 
 CS2AMapManager g_CS2AMapManager;
 
-static const char *MapLabel(const MapEntry &entry)
-{
-	return entry.displayName.empty() ? entry.mapName.c_str() : entry.displayName.c_str();
-}
-
 // Scan <gamedir>/maps for *.vpk map files.
-// These are not necessarily in the maplist but can still be changed to
-// via ChangeLevel, so we keep them for the same partial-name matching.
+// These are not necessarily in the maplist but can still be changed to via ChangeLevel,
+// so we keep them for the same partial-name matching.
 void CS2AMapManager::ScanLocalMaps()
 {
 	m_localMaps.clear();
@@ -120,13 +115,12 @@ std::string CS2AMapManager::MatchLocalMap(int slot, const std::string &input, st
 	return "";
 }
 
-// Not cached, rtv may unload.
-static ICS2RTV *Rtv()
+ICS2RTV *CS2AMapManager::Rtv()
 {
 	return static_cast<ICS2RTV *>(g_SMAPI->MetaFactory(CS2RTV_INTERFACE, nullptr, nullptr));
 }
 
-const std::vector<MapEntry> &CS2AMapManager::Maps() const
+std::vector<MapEntry> CS2AMapManager::Maps() const
 {
 	ICS2RTV *rtv = Rtv();
 	if (!rtv)
@@ -134,7 +128,7 @@ const std::vector<MapEntry> &CS2AMapManager::Maps() const
 		return m_maps;
 	}
 
-	m_rtvMaps.clear();
+	std::vector<MapEntry> maps;
 	const int count = rtv->GetMapCount();
 	for (int i = 0; i < count; i++)
 	{
@@ -143,22 +137,15 @@ const std::vector<MapEntry> &CS2AMapManager::Maps() const
 		entry.mapName = rtv->GetMapName(i);
 		entry.workshopId = rtv->GetMapWorkshopId(i);
 		entry.isWorkshop = !entry.workshopId.empty();
-		m_rtvMaps.push_back(std::move(entry));
+		maps.push_back(std::move(entry));
 	}
-	return m_rtvMaps;
+	return maps;
 }
 
-std::vector<const MapEntry *> CS2AMapManager::GetSortedMaps() const
+std::vector<MapEntry> CS2AMapManager::GetSortedMaps() const
 {
-	const std::vector<MapEntry> &maps = Maps();
-	std::vector<const MapEntry *> sorted;
-	sorted.reserve(maps.size());
-	for (const MapEntry &map : maps)
-	{
-		sorted.push_back(&map);
-	}
-	auto name = [](const MapEntry *e) -> const std::string & { return e->displayName.empty() ? e->mapName : e->displayName; };
-	std::stable_sort(sorted.begin(), sorted.end(), [&](const MapEntry *a, const MapEntry *b) { return mmu::MapNameLess(name(a), name(b)); });
+	std::vector<MapEntry> sorted = Maps();
+	std::stable_sort(sorted.begin(), sorted.end(), [](const MapEntry &a, const MapEntry &b) { return mmu::MapNameLess(a.Label(), b.Label()); });
 	return sorted;
 }
 
@@ -175,7 +162,7 @@ const char *CS2AMapManager::NoMapsPhrase() const
 	return Rtv() ? "No maps loaded. mm-cs2rockthevote's map list is empty or still loading.\n" : "No maps loaded. Check cfg/maplist.txt\n";
 }
 
-bool CS2AMapManager::LoadMapList()
+void CS2AMapManager::LoadMapList()
 {
 	m_maps.clear();
 
@@ -192,7 +179,7 @@ bool CS2AMapManager::LoadMapList()
 		{
 			MMU_LOG_WARN("Could not open maplist file: %s\n", path);
 		}
-		return false;
+		return;
 	}
 
 	std::string line;
@@ -217,25 +204,25 @@ bool CS2AMapManager::LoadMapList()
 	}
 
 	MMU_LOG_INFO("Loaded %d maps from maplist\n", (int)m_maps.size());
-	return true;
 }
 
-const MapEntry *CS2AMapManager::FindMap(int slot, const char *input, std::string &error, std::vector<const MapEntry *> *outMatches) const
+bool CS2AMapManager::FindMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches) const
 {
-	if (!input || !*input)
+	if (input.empty())
 	{
 		error = CS2A_Translate(slot, "No map specified.");
-		return nullptr;
+		return false;
 	}
 
 	std::string search = str::ToLower(input);
-	const std::vector<MapEntry> &maps = Maps();
+	std::vector<MapEntry> maps = Maps();
 
 	for (const auto &entry : maps)
 	{
 		if (str::ToLower(entry.mapName) == search || str::ToLower(entry.displayName) == search)
 		{
-			return &entry;
+			out = entry;
+			return true;
 		}
 	}
 
@@ -243,31 +230,33 @@ const MapEntry *CS2AMapManager::FindMap(int slot, const char *input, std::string
 	{
 		if (entry.isWorkshop && entry.workshopId == input)
 		{
-			return &entry;
+			out = entry;
+			return true;
 		}
 	}
 
-	std::vector<const MapEntry *> matches;
-	for (const auto &entry : maps)
+	std::vector<MapEntry> matches;
+	for (auto &entry : maps)
 	{
 		if (str::ToLower(entry.mapName).find(search) != std::string::npos || str::ToLower(entry.displayName).find(search) != std::string::npos)
 		{
-			matches.push_back(&entry);
+			matches.push_back(std::move(entry));
 		}
 	}
 
 	if (matches.size() == 1)
 	{
-		return matches[0];
+		out = std::move(matches[0]);
+		return true;
 	}
 
 	if (matches.size() > 1)
 	{
-		error = CS2A_Format(slot, "Multiple maps match '%s':", input);
+		error = CS2A_Format(slot, "Multiple maps match '%s':", input.c_str());
 		for (size_t i = 0; i < matches.size() && i < 5; i++)
 		{
 			error += " ";
-			error += matches[i]->mapName;
+			error += matches[i].mapName;
 		}
 		if (matches.size() > 5)
 		{
@@ -277,14 +266,53 @@ const MapEntry *CS2AMapManager::FindMap(int slot, const char *input, std::string
 		{
 			*outMatches = std::move(matches);
 		}
-		return nullptr;
+		return false;
 	}
 
-	error = CS2A_Format(slot, "No map found matching '%s'.", input);
-	return nullptr;
+	error = CS2A_Format(slot, "No map found matching '%s'.", input.c_str());
+	return false;
 }
 
-bool CS2AMapManager::ChangeMap(int slot, std::string &map, std::string &error)
+bool CS2AMapManager::ResolveMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches) const
+{
+	bool isRawWorkshopId = input.length() >= 6 && std::all_of(input.begin(), input.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+
+	if (isRawWorkshopId)
+	{
+		if (!FindMap(slot, input, out, error) || !out.isWorkshop)
+		{
+			out = MapEntry();
+			out.workshopId = input;
+			out.isWorkshop = true;
+		}
+		error.clear();
+		return true;
+	}
+
+	if (FindMap(slot, input, out, error, outMatches))
+	{
+		// A maplist typo would otherwise be announced as a change.
+		if (!out.isWorkshop && !g_pEngine->IsMapValid(out.mapName.c_str()))
+		{
+			error = CS2A_Format(slot, "Map '%s' is not installed on this server.", out.mapName.c_str());
+			return false;
+		}
+		return true;
+	}
+
+	std::string resolved = MatchLocalMap(slot, input, error);
+	// error is the ambiguous list, or FindMap's "No map found"
+	if (resolved.empty() || !g_pEngine->IsMapValid(resolved.c_str()))
+	{
+		return false;
+	}
+	error.clear();
+	out = MapEntry();
+	out.mapName = resolved;
+	return true;
+}
+
+bool CS2AMapManager::ChangeMap(int slot, const MapEntry &map, std::string &error)
 {
 	if (!g_pEngine)
 	{
@@ -292,71 +320,14 @@ bool CS2AMapManager::ChangeMap(int slot, std::string &map, std::string &error)
 		return false;
 	}
 
-	const std::string inputStr = map;
-	const char *input = inputStr.c_str();
-	bool isRawWorkshopId =
-		inputStr.length() >= 6 && std::all_of(inputStr.begin(), inputStr.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-
-	if (isRawWorkshopId)
+	if (map.isWorkshop)
 	{
-		const MapEntry *entry = FindMap(slot, input, error);
-		if (entry && entry->isWorkshop)
-		{
-			error.clear();
-			if (!BeginWorkshopChange(slot, entry->workshopId, MapLabel(*entry), error))
-			{
-				return false;
-			}
-			map = MapLabel(*entry);
-			return true;
-		}
-
-		error.clear();
-		return BeginWorkshopChange(slot, inputStr, inputStr, error);
-	}
-
-	const MapEntry *entry = FindMap(slot, input, error);
-	if (!entry)
-	{
-		std::string resolved = MatchLocalMap(slot, inputStr, error);
-		if (resolved.empty())
-		{
-			return false; // error is the ambiguous list, or FindMap's "No map found"
-		}
-
-		if (!g_pEngine->IsMapValid(resolved.c_str()))
-		{
-			return false;
-		}
-
-		error.clear();
-		ClearPendingChange();
-		g_pEngine->ChangeLevel(resolved.c_str(), nullptr);
-		map = resolved;
-		return true;
-	}
-
-	if (entry->isWorkshop)
-	{
-		if (!BeginWorkshopChange(slot, entry->workshopId, MapLabel(*entry), error))
-		{
-			return false;
-		}
-		map = MapLabel(*entry);
-		return true;
-	}
-
-	// A maplist typo would otherwise be announced as a change.
-	if (!g_pEngine->IsMapValid(entry->mapName.c_str()))
-	{
-		error = CS2A_Format(slot, "Map '%s' is not installed on this server.", entry->mapName.c_str());
-		return false;
+		return BeginWorkshopChange(slot, map.workshopId, map.Label().empty() ? map.workshopId : map.Label(), error);
 	}
 
 	// A workshop change still waiting on its download would otherwise fire later on top of this one.
 	ClearPendingChange();
-	g_pEngine->ChangeLevel(entry->mapName.c_str(), nullptr);
-	map = MapLabel(*entry);
+	g_pEngine->ChangeLevel(map.mapName.c_str(), nullptr);
 	return true;
 }
 
@@ -412,8 +383,7 @@ void CS2AMapManager::OnMapStart()
 
 void CS2AMapManager::CancelRtvVote()
 {
-	// Not cached, rtv may unload.
-	if (ICS2RTV *rtv = static_cast<ICS2RTV *>(g_SMAPI->MetaFactory(CS2RTV_INTERFACE, nullptr, nullptr)))
+	if (ICS2RTV *rtv = Rtv())
 	{
 		rtv->CancelVote();
 	}
@@ -460,7 +430,7 @@ void CS2AMapManager::ShutdownRtv()
 	m_rtvVoteStartHandle = kInvalidRTVForwardHandle;
 
 	// StartMapFlow's map menu pick.
-	if (ICS2RTV *rtv = static_cast<ICS2RTV *>(g_SMAPI->MetaFactory(CS2RTV_INTERFACE, nullptr, nullptr)))
+	if (ICS2RTV *rtv = Rtv())
 	{
 		rtv->CloseMapMenus(g_PLID);
 	}

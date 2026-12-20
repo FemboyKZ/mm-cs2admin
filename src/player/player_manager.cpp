@@ -1,18 +1,13 @@
 #include "player_manager.h"
 #include "utils/log.h"
-#include "src/admin/admin_manager.h"
+#include "utils/str.h"
+#include "src/config/config.h"
+#include "src/db/database.h"
 #include "src/lang/translations.h"
 #include "src/utils/print_utils.h"
 #include "sdk/entity/ccsplayercontroller.h"
+#include "sdk/schema.h"
 #include "game/target.h"
-
-#include <algorithm>
-#include <cctype>
-#include <climits>
-#include <cmath>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
 
 CS2APlayerManager g_CS2APlayerManager;
 
@@ -35,17 +30,35 @@ void CS2APlayerManager::OnClientDisconnect(int slot)
 	Players::OnClientDisconnect(slot);
 }
 
-PlayerInfo *CS2APlayerManager::FindPlayerBySteamID64(uint64_t steamid64)
+// A bot has no XUID, only FL_FAKECLIENT on its controller.
+static bool ControllerIsBot(CCSPlayerController *controller)
 {
+	const int16_t offset = schema::GetOffset("CBaseEntity", "m_fFlags");
+	return controller && offset > 0 && (*reinterpret_cast<uint32_t *>(reinterpret_cast<uintptr_t>(controller) + offset) & (1u << 8));
+}
+
+void CS2APlayerManager::OnLateLoad()
+{
+	Players::OnLateLoad();
 	for (int i = 0; i < MAXPLAYERS; i++)
 	{
-		PlayerInfo *p = Get(i);
-		if (p && p->steamid64 == steamid64)
+		CCSPlayerController *controller = CCSPlayerController::FromSlot(i);
+		PlayerInfo *player = Get(i);
+		if (!player)
 		{
-			return p;
+			if (ControllerIsBot(controller))
+			{
+				OnClientConnected(i, controller->GetPlayerName(), 0, "", true);
+			}
+			continue;
+		}
+		player->authid = SteamID64ToAuthId(player->steamid64);
+		// Never handed to us, and an empty one breaks rendered chat, ban and comm log rows and sleuth.
+		if (controller)
+		{
+			player->name = controller->GetPlayerName();
 		}
 	}
-	return nullptr;
 }
 
 int CS2APlayerManager::FindSlotBySteamID64(uint64_t steamid64)
@@ -94,7 +107,7 @@ std::string CS2APlayerManager::GetAdminName(int adminSlot)
 		return "Console";
 	}
 
-	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
+	PlayerInfo *admin = Get(adminSlot);
 	if (admin)
 	{
 		return admin->name;
@@ -103,20 +116,13 @@ std::string CS2APlayerManager::GetAdminName(int adminSlot)
 	return "Console";
 }
 
-std::string GetAdminAuthId(int adminSlot)
+std::string CS2A_AdminAidSql(int adminSlot)
 {
-	if (adminSlot < 0)
-	{
-		return "STEAM_ID_SERVER";
-	}
-
 	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
-	if (admin)
-	{
-		return admin->authid;
-	}
-
-	return "STEAM_ID_SERVER";
+	const std::string match =
+		admin ? CS2ADatabase::AuthMatch("authid", g_CS2ADatabase.Escape(ExtractAuthSuffix(admin->authid).c_str())) : "authid = 'STEAM_ID_SERVER'";
+	// LIMIT 1: authid is not unique, and MySQL fails the whole write on a subquery that returns two rows.
+	return str::Format("IFNULL((SELECT aid FROM %s_admins WHERE %s LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(), match.c_str());
 }
 
 std::string GetAdminIP(int adminSlot)
@@ -173,110 +179,8 @@ int CS2A_FindTarget(int callerSlot, const char *pattern)
 	return result.slots[0];
 }
 
-int CS2A_ParseDuration(const char *input)
+int CS2A_ResolveTarget(const char *pattern)
 {
-	if (!input || !*input)
-	{
-		return -1;
-	}
-
-	std::string str(input);
-
-	if (str[0] == '-')
-	{
-		return -1;
-	}
-
-	std::string digits;
-	char suffix = 0;
-	for (size_t i = 0; i < str.size(); i++)
-	{
-		if (std::isdigit(static_cast<unsigned char>(str[i])))
-		{
-			digits += str[i];
-		}
-		else if (i == str.size() - 1)
-		{
-			suffix = static_cast<char>(std::tolower(static_cast<unsigned char>(str[i])));
-		}
-		else
-		{
-			return -1; // invalid character in middle
-		}
-	}
-
-	if (digits.empty())
-	{
-		return -1;
-	}
-
-	// Rejected, not read as permanent, so a typo can't become a permanent ban.
-	if (digits.size() > 9)
-	{
-		return -1;
-	}
-
-	int value = std::atoi(digits.c_str());
-	if (value == 0)
-	{
-		return 0; // permanent
-	}
-
-	// Lengths are stored in seconds, so minutes must fit INT_MAX / 60.
-	auto scaled = [](int count, double minutesPerUnit) -> int
-	{
-		double mins = (double)count * minutesPerUnit;
-		return mins > INT_MAX / 60 ? -1 : (int)mins;
-	};
-
-	switch (suffix)
-	{
-		case 'h': // hours
-			return scaled(value, 60.0);
-		case 'd': // days
-			return scaled(value, 60.0 * 24.0);
-		case 'w': // weeks
-			return scaled(value, 60.0 * 24.0 * 7.0);
-		case 'm': // months (30 days)
-			return scaled(value, 60.0 * 24.0 * 30.0);
-		case 0: // no suffix = minutes
-			return scaled(value, 1.0);
-		default:
-			return -1;
-	}
-}
-
-std::string CS2A_FormatDuration(int slot, int minutes)
-{
-	if (minutes == 0)
-	{
-		return CS2A_Translate(slot, "permanent");
-	}
-
-	if (minutes < 60)
-	{
-		return CS2A_Format(slot, minutes != 1 ? "%d minutes" : "%d minute", minutes);
-	}
-
-	int hours = minutes / 60;
-	if (hours < 24)
-	{
-		return CS2A_Format(slot, hours != 1 ? "%d hours" : "%d hour", hours);
-	}
-
-	int days = hours / 24;
-	if (days < 7)
-	{
-		return CS2A_Format(slot, days != 1 ? "%d days" : "%d day", days);
-	}
-
-	int weeks = days / 7;
-	// By days, not weeks: 28 and 29 days are 4 weeks but still 0 whole months.
-	if (days < 30)
-	{
-		return CS2A_Format(slot, weeks != 1 ? "%d weeks" : "%d week", weeks);
-	}
-
-	int months = days / 30;
-	return CS2A_Format(slot, months != 1 ? "%d months" : "%d month", months);
+	TargetResult result = FindTargets(-1, pattern, mmu::TargetMode::One);
+	return result.error.empty() ? result.slots[0] : -1;
 }

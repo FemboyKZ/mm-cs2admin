@@ -4,17 +4,10 @@
 #include "utils/chat_colors.h"
 #include "utils/kv_parser.h"
 #include "src/common.h"
-#include <fstream>
-#include <sstream>
-#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 
 CS2AConfig g_CS2AConfig;
-
-// Parse a section body (after the opening brace).
-// Calls handler(sectionName, key, value) for each keyvalue pair.
-// Recurses into subsections.
-typedef kv::Handler KVHandler;
 
 // {name} is the old form.
 static std::string ColorTag(const std::string &value)
@@ -249,9 +242,9 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 		{
 			cfg->chatFlood.maxMessages = std::atoi(value.c_str());
 		}
-		else if (k == "muteminutes" || k == "muteduration")
+		else if (k == "gagminutes" || k == "muteminutes" || k == "muteduration")
 		{
-			cfg->chatFlood.muteMinutes = std::atoi(value.c_str());
+			cfg->chatFlood.gagMinutes = std::atoi(value.c_str());
 		}
 		else
 		{
@@ -374,6 +367,12 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 	{
 		MMU_LOG_WARN("Tags: ChatTags needs ChatOwnership to render the tag. Enabling ChatOwnership.\n");
 		fresh.tags.chatOwnership = true;
+	}
+
+	for (std::string *format : {&fresh.tags.format, &fresh.tags.formatDead, &fresh.tags.formatTeam, &fresh.tags.formatTeamDead,
+								&fresh.tags.teamColorCT, &fresh.tags.teamColorT, &fresh.tags.teamColorSpec})
+	{
+		*format = mmu::ResolveColorTags(*format);
 	}
 
 	config = fresh;

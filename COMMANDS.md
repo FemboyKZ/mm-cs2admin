@@ -26,10 +26,10 @@
 | `!listdc`       | `!listdc`                                  | `d` (Ban)       | Show recently disconnected players (name, SteamID, IP, time ago).                            |
 | `!give`         | `!give <target> weapon=<weapon>`           | `n` (Cheats)    | Give a weapon to player(s). Auto-prepends `weapon_` if missing. Supports multi-target.       |
 | `!strip`        | `!strip <target>`                          | `n` (Cheats)    | Strip all weapons from player(s). Supports multi-target selectors.                           |
-| `!rcon`         | `!rcon <command>`                          | `m` (RCON)      | Execute a server console command.                                                            |
+| `!rcon`         | `!rcon <command>`                          | `m` (RCON)      | Execute a server console command. Never shown in chat.                                       |
 | `!map`          | `!map <mapname\|workshopid\|url>`          | `g` (Changemap) | Change the current map. Supports partial name match from maplist, workshop IDs or links.     |
 | `!maps`         | `!maps [page]`                             | `g` (Changemap) | List available maps from the maplist (paginated).                                            |
-| `!pm`           | `!pm <target> message=<text>`              | `j` (Chat)      | Private message a player. Echoes to all online admins.                                       |
+| `!pm`           | `!pm <target> message=<text>`              | `j` (Chat)      | Private message a player. Echoes to all online admins, never shown in chat.                  |
 | `!entfire`      | `!entfire <entity> input=<input> [value=]` | `n` (Cheats)    | Fire an input on a map entity via `ent_fire`.                                                |
 | `!report`       | `!report <target> reason=<text>`           | open            | Report a player to online admins. Subject to cooldown.                                       |
 | `!adminpass`    | `!adminpass [password]`                    | open            | Unlock admin rights behind a `password`. No argument: asks for it in chat. Never shown.      |
@@ -65,7 +65,7 @@ Override names are case-insensitive and work with or without the `mm_`/`sm_` pre
 | `@funcommands`    | `give`, `strip`                                                                |
 | `@cs2admin`       | `entfire`, `report`, `tag`, `adminhelp`, `find`, `adminpass`                   |
 
-Commands that act on a player need strictly higher immunity than the target. Root, console and self-targeting bypass it.
+Commands that act on a player need strictly higher immunity than the target, unless its immunity is 0. Root, console and self-targeting bypass it. `HasHigherImmunity` in the API answers by the same rule.
 
 Comm blocks follow the `Comms` section, SourceComms' `CommsConfig`. `DefaultMinutes` fills a missing time, `MaxMinutes` caps it, and lifting a block needs at least the immunity of whoever placed it. The `n` flag bypasses both limits.
 
@@ -74,7 +74,7 @@ Comm blocks follow the `Comms` section, SourceComms' `CommsConfig`. `DefaultMinu
 | Command            | Usage                                   | Description                                                           |
 | ------------------ | --------------------------------------- | --------------------------------------------------------------------- |
 | `mm_admin_reload`  | `mm_admin_reload`                       | Reload config, maplists and admin cache, re-verify connected players. |
-| `mm_rehash`        | `mm_rehash`                             | Rebuild admin cache from database and flat files.                     |
+| `mm_rehash`        | `mm_rehash`                             | Same as `mm_reloadadmins`, under SourceMod's name.                    |
 | `mm_admin_version` | `mm_admin_version`                      | Display the loaded CS2Admin version.                                  |
 | `sc_fw_block`      | `sc_fw_block <type> <length> <steamid>` | (Web panel RCON) Mute (1), gag (2) or silence (3). Length in seconds. |
 | `sc_fw_unmute`     | `sc_fw_unmute <steamid>`                | (Web panel RCON) Unmute a connected player.                           |

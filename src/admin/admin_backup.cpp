@@ -12,7 +12,6 @@
 // BackupConfigs. The last complete DB admin load, used while the database is unreachable.
 // One tab-separated record per line.
 //   admin  <identity> <aid> <flags> <immunity> <name> [group...]
-//   apass  <identity> <password>
 //   group  <name> <id> <flags> <immunity>
 //   gover  <group> <override key> <allow|deny>
 //   over   <override key> <flags>
@@ -65,6 +64,11 @@ void CS2AAdminManager::SaveBackup() const
 
 		for (const auto &[identity, admin] : m_loadingDbAdmins)
 		{
+			// Kept out of the file, so such an admin has no rights while the database is down.
+			if (!admin.password.empty())
+			{
+				continue;
+			}
 			file << "admin\t" << Field(identity) << "\t" << admin.adminId << "\t" << FlagsToString(admin.flags) << "\t" << admin.immunity << "\t"
 				 << Field(admin.name);
 			for (const std::string &group : admin.groups)
@@ -72,10 +76,6 @@ void CS2AAdminManager::SaveBackup() const
 				file << "\t" << Field(group);
 			}
 			file << "\n";
-			if (!admin.password.empty())
-			{
-				file << "apass\t" << Field(identity) << "\t" << Field(admin.password) << "\n";
-			}
 		}
 
 		if (!file)
@@ -169,13 +169,10 @@ bool CS2AAdminManager::LoadBackup()
 				admins++;
 			}
 		}
-		else if (kind == "apass" && fields.size() >= 3)
+		// From older builds. Loaded without its password, the admin would need none.
+		else if (kind == "apass" && fields.size() >= 2 && m_loadingDbAdmins.erase(fields[1]))
 		{
-			auto it = m_loadingDbAdmins.find(fields[1]);
-			if (it != m_loadingDbAdmins.end())
-			{
-				it->second.password = fields[2];
-			}
+			admins--;
 		}
 	}
 

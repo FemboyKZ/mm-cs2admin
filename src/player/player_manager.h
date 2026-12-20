@@ -1,30 +1,28 @@
 #ifndef _INCLUDE_CS2A_PLAYER_MANAGER_H_
 #define _INCLUDE_CS2A_PLAYER_MANAGER_H_
 
-#include "../common.h"
+#include "src/common.h"
 #include "game/players.h"
 #include <string>
 #include <vector>
-#include <tuple>
+
+struct CommBlock
+{
+	bool active = false;
+	bool session = false; // Session-only (no DB record)
+	double expires = 0.0; // Plat_FloatTime when it expires (0 = permanent/session)
+	std::string reason;
+	// Who placed it, for the unblock immunity check. A steamid64 of 0 is the console.
+	int issuerImmunity = 0;
+	uint64_t issuerSteamid64 = 0;
+};
 
 struct PlayerInfo : mmu::Player
 {
 	std::string authid; // "STEAM_0:X:Y"
 
-	// Comm state
-	bool isMuted = false;
-	bool isGagged = false;
-	bool isSessionMuted = false; // Session-only (no DB record)
-	bool isSessionGagged = false;
-	double muteExpireTime = 0.0; // Plat_FloatTime when mute expires (0 = permanent/session)
-	double gagExpireTime = 0.0;
-	std::string muteReason;
-	std::string gagReason;
-	// Who placed each block, for the unblock immunity check. A steamid64 of 0 is the console.
-	int muteIssuerImmunity = 0;
-	int gagIssuerImmunity = 0;
-	uint64_t muteIssuerSteamid64 = 0;
-	uint64_t gagIssuerSteamid64 = 0;
+	CommBlock mute;
+	CommBlock gag;
 
 	// Report system
 	double lastReportTime = 0.0;
@@ -48,8 +46,9 @@ class CS2APlayerManager : public mmu::Players<PlayerInfo>
 public:
 	void OnClientConnected(int slot, const char *name, uint64_t xuid, const char *address, bool fakePlayer);
 	void OnClientDisconnect(int slot);
+	// Players::OnLateLoad, plus what it leaves out: bots, authids and names.
+	void OnLateLoad();
 
-	PlayerInfo *FindPlayerBySteamID64(uint64_t steamid64);
 	int FindSlotBySteamID64(uint64_t steamid64);
 
 	// Get admin's display name for announcements (returns "Console" for console)
@@ -71,8 +70,8 @@ private:
 
 extern CS2APlayerManager g_CS2APlayerManager;
 
-// Shared utility: get admin's authid for DB logging (returns "STEAM_ID_SERVER" for console)
-std::string GetAdminAuthId(int adminSlot);
+// The issuing admin's aid as SQL, 0 for one not in <prefix>_admins.
+std::string CS2A_AdminAidSql(int adminSlot);
 
 // Shared utility: get admin's IP for DB logging (returns "" for console)
 std::string GetAdminIP(int adminSlot);
@@ -90,15 +89,7 @@ TargetResult CS2A_FindTargets(int callerSlot, const char *pattern);
 
 // Single target function. Returns slot or -1.
 int CS2A_FindTarget(int callerSlot, const char *pattern);
-
-// Duration Parsing
-
-// Parse a duration string with optional suffix: "30" (minutes), "2h", "1d", "1w", "1m" (months).
-// Returns duration in minutes. Returns -1 on invalid input. 0 = permanent.
-int CS2A_ParseDuration(const char *input);
-
-// Format a duration in minutes to a human-readable string.
-// e.g., 90 -> "1 hour", 1500 -> "1 day", 0 -> "permanent"
-std::string CS2A_FormatDuration(int slot, int minutes);
+// CS2A_FindTarget without the error reply.
+int CS2A_ResolveTarget(const char *pattern);
 
 #endif // _INCLUDE_CS2A_PLAYER_MANAGER_H_

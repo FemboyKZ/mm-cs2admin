@@ -8,7 +8,6 @@
 // SourceMod-style phrase tables for CS2Admin's chat and command text, resolved per client language.
 extern mmu::Translations g_CS2ATranslations;
 
-// Defined in cs2admin.cpp.
 // Reloads phrase tables. Call after (re)loading the plugin config.
 void CS2A_LoadTranslations();
 

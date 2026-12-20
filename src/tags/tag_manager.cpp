@@ -10,7 +10,6 @@
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/player/player_manager.h"
-#include "src/queue/offline_queue.h"
 
 #include "interfaces/cs2kz/ics2kz.h"
 #include "interfaces/sql_mm/sql_mm.h"
@@ -124,6 +123,7 @@ namespace
 	bool FinalizeTag(const RawTag &raw, TagDef &out)
 	{
 		out.id = raw.id;
+		out.key = str::ToLower(raw.id);
 		out.priority = std::atoi(raw.priority.c_str());
 		out.chatTag = mmu::ResolveColorTags(raw.chatTag);
 		out.nameColor = mmu::ResolveColorTags(raw.nameColor);
@@ -163,7 +163,7 @@ namespace
 		else if (raw.match == "group")
 		{
 			out.match = TagMatch::Group;
-			out.group = raw.value;
+			out.group = str::ToLower(raw.value);
 			if (out.group.empty())
 			{
 				MMU_LOG_WARN("tags.cfg: tag '%s' matches on group but has no value, skipping.\n", raw.id.c_str());
@@ -275,7 +275,7 @@ bool CS2ATagManager::PlayerMatches(int slot, const TagDef &tag) const
 		case TagMatch::Group:
 			for (const std::string &groupName : admin->groups)
 			{
-				if (str::ToLower(groupName) == str::ToLower(tag.group))
+				if (str::ToLower(groupName) == tag.group)
 				{
 					return true;
 				}
@@ -312,9 +312,10 @@ const TagDef *CS2ATagManager::FindTag(const char *id) const
 	{
 		return nullptr;
 	}
+	const std::string key = str::ToLower(id);
 	for (const TagDef &tag : m_tags)
 	{
-		if (str::ToLower(tag.id) == str::ToLower(id))
+		if (tag.key == key)
 		{
 			return &tag;
 		}
@@ -611,30 +612,23 @@ void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
 		return;
 	}
 
-	g_CS2ADatabase.QueryFmt(
-		[slot, steamid64](ISQLQuery *result)
-		{
-			if (!result)
-			{
-				return;
-			}
-			ISQLResult *rs = result->GetResultSet();
-			if (!rs || !rs->MoreRows() || !rs->FetchRow())
-			{
-				return;
-			}
-
-			// The slot may have been recycled by another player while the query was in flight,
-			// so confirm it still holds the one we asked about.
-			PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-			if (!player || !player->connected || player->steamid64 != steamid64)
-			{
-				return;
-			}
-
-			g_CS2ATagManager.ApplyLoadedPref(slot, rs->GetString(0), rs->GetInt(1) != 0);
-		},
-		"SELECT tag_id, disabled FROM %s_cs2a_tagprefs WHERE steamid64 = %llu", g_CS2AConfig.database.prefix.c_str(), (unsigned long long)steamid64);
+	std::string query = str::Format("SELECT tag_id, disabled FROM %s_cs2a_tagprefs WHERE steamid64 = %llu", g_CS2AConfig.database.prefix.c_str(),
+									(unsigned long long)steamid64);
+	g_CS2ADatabase.Query(query.c_str(),
+						 [slot, steamid64](ISQLQuery *result)
+						 {
+							 mmu::sql::ForEachRow(result,
+												  [&](ISQLResult *rs)
+												  {
+													  // The slot may have been recycled by another player while the query was in flight,
+													  // so confirm it still holds the one we asked about.
+													  PlayerInfo *player = g_CS2APlayerManager.Get(slot);
+													  if (player && player->steamid64 == steamid64)
+													  {
+														  g_CS2ATagManager.ApplyLoadedPref(slot, rs->GetString(0), rs->GetInt(1) != 0);
+													  }
+												  });
+						 });
 }
 
 void CS2ATagManager::ApplyLoadedPref(int slot, const char *tagId, bool disabled)
@@ -656,8 +650,8 @@ void CS2ATagManager::SavePlayerPref(int slot)
 		return;
 	}
 
-	// Unsendable without a DB, and it would fill the queue ban and comm writes share.
-	if (!g_CS2ADatabase.IsInitialized())
+	// Not queued: a lost pick is harmless, and picks must not fill the queue that bans and blocks need.
+	if (!g_CS2ADatabase.IsConnected())
 	{
 		return;
 	}
@@ -681,5 +675,5 @@ void CS2ATagManager::SavePlayerPref(int slot)
 				 prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
 	}
 
-	g_CS2AOfflineQueue.Submit(query);
+	g_CS2ADatabase.Query(query, nullptr);
 }

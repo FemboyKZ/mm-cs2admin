@@ -1,6 +1,4 @@
-#include <stdio.h>
-#include <cstdarg>
-#include <ctime>
+#include <cstdio>
 #include "cs2admin.h"
 
 #include "config/config.h"
@@ -9,14 +7,14 @@
 #include "ban/ban_manager.h"
 #include "comm/comm_manager.h"
 #include "command/command_system.h"
-#include "command/map_manager.h"
+#include "map/map_manager.h"
 #include "chat/chat_processor.h"
 #include "compat/foreign_plugins.h"
 #include "lang/translations.h"
 #include "menu/menu_bridge.h"
 #include "tags/tag_manager.h"
 #include "admin/admin_manager.h"
-#include "src/forwards/forwards.h"
+#include "forwards/forwards.h"
 #include "queue/offline_queue.h"
 #include "utils/print_utils.h"
 #include "utils/discord_notify.h"
@@ -27,6 +25,7 @@
 #include "sdk/entity/ccsplayercontroller.h"
 #include "utils/log.h"
 #include "game/voice_block.h"
+#include "utils/str.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 
@@ -52,12 +51,6 @@ IGameEventSystem *g_pGameEventSystem = nullptr;
 
 // g_pFullFileSystem is defined by interfaces.lib
 
-void CS2A_LoadTranslations()
-{
-	g_CS2ATranslations.Load(g_SMAPI->GetBaseDir(), "cs2admin");
-	g_CS2ATranslations.SetDefaultLanguage(g_CS2AConfig.general.defaultLanguage);
-}
-
 PLUGIN_EXPOSE(CS2APlugin, g_ThisPlugin);
 
 CS2APlugin::CS2APlugin()
@@ -67,7 +60,6 @@ CS2APlugin::CS2APlugin()
 	  m_ClientPutInServer(&IServerGameClients::ClientPutInServer, this, nullptr, &CS2APlugin::Hook_ClientPutInServer),
 	  m_ClientSettingsChanged(&IServerGameClients::ClientSettingsChanged, this, nullptr, &CS2APlugin::Hook_ClientSettingsChanged),
 	  m_OnClientConnected(&IServerGameClients::OnClientConnected, this, &CS2APlugin::Hook_OnClientConnected, nullptr),
-	  m_ClientConnect(&IServerGameClients::ClientConnect, this, &CS2APlugin::Hook_ClientConnect, nullptr),
 	  m_DispatchConCommand(&ICvar::DispatchConCommand, this, &CS2APlugin::Hook_DispatchConCommand, &CS2APlugin::Hook_DispatchConCommandPost),
 	  m_PostEvent(static_cast<void (IGameEventSystem::*)(CSplitScreenSlot, bool, int, const uint64 *, NetMessageInfo_t *, const CNetMessage *,
 														 unsigned long, NetChannelBufType_t)>(&IGameEventSystem::PostEventAbstract),
@@ -128,7 +120,6 @@ bool CS2APlugin::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bo
 	m_ClientPutInServer.Add(g_pGameClients);
 	m_ClientSettingsChanged.Add(g_pGameClients);
 	m_OnClientConnected.Add(g_pGameClients);
-	m_ClientConnect.Add(g_pGameClients);
 	m_DispatchConCommand.Add(g_pICvar);
 	m_PostEvent.Add(g_pGameEventSystem);
 	m_PostEventFilter.Add(g_pGameEventSystem);
@@ -161,7 +152,6 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 	m_ClientPutInServer.Remove(g_pGameClients);
 	m_ClientSettingsChanged.Remove(g_pGameClients);
 	m_OnClientConnected.Remove(g_pGameClients);
-	m_ClientConnect.Remove(g_pGameClients);
 	m_DispatchConCommand.Remove(g_pICvar);
 	m_PostEvent.Remove(g_pGameEventSystem);
 	m_PostEventFilter.Remove(g_pGameEventSystem);
@@ -190,11 +180,6 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 
 	// Flush and join the Discord worker thread before touching other state.
 	g_CS2ADiscord.Shutdown();
-
-	if (g_CS2AOfflineQueue.HasItems())
-	{
-		g_CS2AOfflineQueue.SaveToFile();
-	}
 
 	// Mark DB as shutting down (blocks new Query() calls) then destroy the
 	// connection, which cancels any pending sql_mm callbacks in its queue.
@@ -240,13 +225,7 @@ public:
 
 	bool HasHigherImmunity(int sourceSlot, int targetSlot) override
 	{
-		const AdminEntry *src = g_CS2AAdminManager.GetPlayerAdmin(sourceSlot);
-		const AdminEntry *tgt = g_CS2AAdminManager.GetPlayerAdmin(targetSlot);
-
-		int srcImm = src ? src->immunity : 0;
-		int tgtImm = tgt ? tgt->immunity : 0;
-
-		return srcImm > tgtImm;
+		return g_CS2AAdminManager.CanTargetSlot(sourceSlot, targetSlot);
 	}
 
 	// Player state queries
@@ -305,50 +284,37 @@ public:
 
 	void KickPlayer(int targetSlot, int adminSlot, const char *reason) override
 	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(targetSlot);
-		if (!p || !p->connected)
-		{
-			return;
-		}
-
-		if (g_CS2AForwards.FireOnKickPlayer(targetSlot, adminSlot, reason ? reason : "Kicked"))
-		{
-			return;
-		}
-
-		CS2A_LogAction(adminSlot, (std::string("Kicked ") + p->name + ": " + (reason ? reason : "Kicked")).c_str());
-		CS2A_PrintToClientT(targetSlot, "[ADMIN] You have been kicked. Reason: %s\n", reason ? reason : "Kicked");
-		g_pEngine->DisconnectClient(CPlayerSlot(targetSlot), NETWORK_DISCONNECT_KICKED);
+		g_CS2ABanManager.KickPlayer(targetSlot, adminSlot, reason);
 	}
 
 	void MutePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.MutePlayer(targetSlot, timeMinutes, reason ? reason : "Muted", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_MUTE, timeMinutes, reason ? reason : "Muted", adminSlot);
 	}
 
 	void GagPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.GagPlayer(targetSlot, timeMinutes, reason ? reason : "Gagged", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_GAG, timeMinutes, reason ? reason : "Gagged", adminSlot);
 	}
 
 	void SilencePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.SilencePlayer(targetSlot, timeMinutes, reason ? reason : "Silenced", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_SILENCE, timeMinutes, reason ? reason : "Silenced", adminSlot);
 	}
 
 	void UnmutePlayer(int targetSlot, int adminSlot) override
 	{
-		g_CS2ACommManager.UnmutePlayer(targetSlot, adminSlot);
+		g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_MUTE, adminSlot);
 	}
 
 	void UngagPlayer(int targetSlot, int adminSlot) override
 	{
-		g_CS2ACommManager.UngagPlayer(targetSlot, adminSlot);
+		g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_GAG, adminSlot);
 	}
 
 	void UnsilencePlayer(int targetSlot, int adminSlot) override
 	{
-		g_CS2ACommManager.UnsilencePlayer(targetSlot, adminSlot);
+		g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_SILENCE, adminSlot);
 	}
 };
 
@@ -393,24 +359,7 @@ void CS2A_RecheckConnectedPlayers()
 		// A player who joined while the DB was down has no stored tag pick either.
 		g_CS2ATagManager.LoadPlayerPref(i, p->steamid64);
 
-		g_CS2ABanManager.VerifyBan(i, p->steamid64, p->ip.c_str(),
-								   [i, steamid64 = p->steamid64](bool banned, const std::string &reason)
-								   {
-									   PlayerInfo *pp = g_CS2APlayerManager.Get(i);
-									   if (!pp || !pp->connected || pp->steamid64 != steamid64)
-									   {
-										   return;
-									   }
-									   if (!banned)
-									   {
-										   g_CS2ACommManager.VerifyComms(i, steamid64);
-										   return;
-									   }
-									   CS2ABanManager::PrintBanNotice(i, reason.c_str());
-									   MMU_LOG_INFO("Kicking banned player \"%s\" (%s). Reason: %s\n", pp->name.c_str(), pp->authid.c_str(),
-													reason.c_str());
-									   g_pEngine->DisconnectClient(CPlayerSlot(i), NETWORK_DISCONNECT_KICKED_CONVICTEDACCOUNT);
-								   });
+		g_CS2ABanManager.EnforceBan(i, p->steamid64, p->ip.c_str(), [i, steamid64 = p->steamid64]() { g_CS2ACommManager.VerifyComms(i, steamid64); });
 	}
 }
 
@@ -513,7 +462,33 @@ void CS2APlugin::OnDatabaseReady()
 	CS2A_RecheckConnectedPlayers();
 }
 
-void CS2APlugin::ReloadConfig()
+void CS2APlugin::ReloadAll(bool byAdmin)
+{
+	ReloadConfig(byAdmin);
+
+	CS2A_LoadTranslations();
+	g_CS2AMapManager.LoadMapList();
+	if (byAdmin)
+	{
+		g_CS2AMapManager.ReloadRtvMaps();
+	}
+
+	// Reload admins (flat file + database)
+	g_CS2AAdminManager.ReloadAdmins();
+
+	// Tags first, then clan tags: a reload can drop a tag someone was wearing,
+	// and UpdateAllClanTags is what walks that back off the scoreboard.
+	g_CS2ATagManager.LoadTags();
+	g_CS2AForeignPlugins.Refresh();
+	g_CS2ATagManager.UpdateAllClanTags();
+
+	if (byAdmin)
+	{
+		CS2A_RecheckConnectedPlayers();
+	}
+}
+
+void CS2APlugin::ReloadConfig(bool byAdmin)
 {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/cfg/cs2admin/core.cfg", g_SMAPI->GetBaseDir());
@@ -530,11 +505,7 @@ void CS2APlugin::ReloadConfig()
 		g_CS2AConfig.general.serverId = serverId;
 	}
 	MMU_LOG_INFO("Config reloaded from %s\n", path);
-	OnConfigReloaded();
-}
 
-void CS2APlugin::OnConfigReloaded()
-{
 	if (!m_bConfigLoaded)
 	{
 		// Startup skipped the DB for want of a config.
@@ -543,14 +514,17 @@ void CS2APlugin::OnConfigReloaded()
 		return;
 	}
 
-	// Also how an admin gets the DB back after the reconnect loop gave up.
-	if (m_bReconnectGaveUp)
+	// Also how an admin gets the DB back after the reconnect loop gave up. A map change leaves the count alone.
+	if (byAdmin)
 	{
-		MMU_LOG_INFO("Resuming database reconnection attempts.\n");
+		if (m_bReconnectGaveUp)
+		{
+			MMU_LOG_INFO("Resuming database reconnection attempts.\n");
+		}
+		m_iReconnectAttempts = 0;
+		m_bReconnectGaveUp = false;
+		m_flNextReconnect = 0.0;
 	}
-	m_iReconnectAttempts = 0;
-	m_bReconnectGaveUp = false;
-	m_flNextReconnect = 0.0;
 
 	if (!g_CS2ADatabase.IsInitialized())
 	{
@@ -581,46 +555,39 @@ void CS2APlugin::OnPluginUnload(PluginId id)
 
 void CS2APlugin::LookupServerID(bool allowAutoAdd)
 {
-	ConVarRefAbstract hostip_ref("hostip");
-	ConVarRefAbstract hostport_ref("hostport");
-
-	if (!hostip_ref.IsValidRef() || !hostport_ref.IsValidRef())
+	std::string ipStr;
+	int hostport = 0;
+	if (!CS2A_GetServerAddress(ipStr, hostport))
 	{
 		MMU_LOG_WARN("Cannot auto-detect server ID: hostip/hostport cvars not available.\n");
 		return;
 	}
 
-	int hostip = hostip_ref.GetInt();
-	int hostport = hostport_ref.GetInt();
+	std::string query = str::Format("SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1", g_CS2AConfig.database.prefix.c_str(),
+									g_CS2ADatabase.Escape(ipStr.c_str()).c_str(), hostport);
 
-	char ipStr[32];
-	snprintf(ipStr, sizeof(ipStr), "%d.%d.%d.%d", (hostip >> 24) & 0xFF, (hostip >> 16) & 0xFF, (hostip >> 8) & 0xFF, hostip & 0xFF);
-
-	std::string prefix = g_CS2AConfig.database.prefix;
-	char query[512];
-	snprintf(query, sizeof(query), "SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1", prefix.c_str(),
-			 g_CS2ADatabase.Escape(ipStr).c_str(), hostport);
-
-	g_CS2ADatabase.Query(query,
-						 [this, ipStr = std::string(ipStr), hostport, allowAutoAdd](ISQLQuery *result)
+	g_CS2ADatabase.Query(query.c_str(),
+						 [this, ipStr, hostport, allowAutoAdd](ISQLQuery *result)
 						 {
 							 if (!result)
 							 {
 								 return;
 							 }
 
-							 ISQLResult *rs = result->GetResultSet();
-							 if (rs && rs->GetRowCount() > 0)
+							 bool found = false;
+							 mmu::sql::ForEachRow(result,
+												  [&](ISQLResult *rs)
+												  {
+													  found = true;
+													  g_CS2AConfig.general.serverId = rs->GetInt(0);
+													  MMU_LOG_INFO("Auto-detected server ID: %d\n", g_CS2AConfig.general.serverId);
+												  });
+							 if (found)
 							 {
-								 ISQLRow *row = rs->FetchRow();
-								 if (row)
-								 {
-									 g_CS2AConfig.general.serverId = rs->GetInt(0);
-									 MMU_LOG_INFO("Auto-detected server ID: %d\n", g_CS2AConfig.general.serverId);
-								 }
+								 return;
 							 }
 							 // hostip 0 is no usable address to register.
-							 else if (allowAutoAdd && ipStr != "0.0.0.0")
+							 if (allowAutoAdd && ipStr != "0.0.0.0")
 							 {
 								 AddServerRow(ipStr, hostport);
 							 }
@@ -655,17 +622,6 @@ void CS2APlugin::AddServerRow(const std::string &ip, int port)
 							 // Re-read the row rather than trust an insert id. false so it never inserts twice.
 							 LookupServerID(false);
 						 });
-}
-
-KHook::Return<bool> CS2APlugin::Hook_ClientConnect(IServerGameClients *, CPlayerSlot slot, const char *pszName, uint64 xuid, const char *pszNetworkID,
-												   bool unk1, CBufferString *pRejectReason)
-{
-	MMU_LOG_INFO("ClientConnect: slot=%d name=\"%s\" xuid=%llu\n", slot.Get(), pszName, (unsigned long long)xuid);
-
-	// Note: We cannot do async DB ban checks here and block, so IP-based bans
-	// are checked in ClientPutInServer along with SteamID bans. ClientConnect must return synchronously.
-
-	return {KHook::Action::Ignore, true};
 }
 
 KHook::Return<void> CS2APlugin::Hook_OnClientConnected(IServerGameClients *, CPlayerSlot slot, const char *pszName, uint64 xuid,
@@ -715,21 +671,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 	std::string playerIP = player->ip;
 	uint64_t steamid64 = player->steamid64;
 
-	g_CS2ABanManager.VerifyBan(slotIdx, steamid64, playerIP.c_str(),
-							   [slotIdx, steamid64](bool banned, const std::string &reason)
-							   {
-								   if (banned)
-								   {
-									   PlayerInfo *p = g_CS2APlayerManager.Get(slotIdx);
-									   if (p && p->connected && p->steamid64 == steamid64)
-									   {
-										   CS2ABanManager::PrintBanNotice(slotIdx, reason.c_str());
-										   MMU_LOG_INFO("Kicking banned player \"%s\" (%s). Reason: %s\n", p->name.c_str(), p->authid.c_str(),
-														reason.c_str());
-										   g_pEngine->DisconnectClient(CPlayerSlot(slotIdx), NETWORK_DISCONNECT_KICKED_CONVICTEDACCOUNT);
-									   }
-								   }
-							   });
+	g_CS2ABanManager.EnforceBan(slotIdx, steamid64, playerIP.c_str());
 
 	// Not chained behind the ban result, so a gag lands as early as the DB allows.
 	// If the player turns out banned, the comm result is dropped once their slot is gone.
@@ -738,10 +680,10 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 	// Check ban/comm history to notify admins on connect
 	if (g_CS2AConfig.checker.printCheckOnConnect && g_CS2ADatabase.IsConnected())
 	{
-		g_CS2ABanManager.CheckHistory(slotIdx, steamid64, playerIP.c_str(),
-									  [slotIdx, steamid64](int banCount, int commCount, int muteCount, int gagCount)
+		g_CS2ABanManager.CheckHistory(steamid64, playerIP.c_str(),
+									  [slotIdx, steamid64](int banCount, int muteCount, int gagCount)
 									  {
-										  if (banCount > 0 || commCount > 0)
+										  if (banCount > 0 || muteCount > 0 || gagCount > 0)
 										  {
 											  PlayerInfo *p = g_CS2APlayerManager.Get(slotIdx);
 											  if (p && p->connected && p->steamid64 == steamid64)
@@ -777,6 +719,7 @@ void CS2APlugin::OnClientAuthorized(int slot)
 
 	// Assign admin permissions (merges DB + flat file entries)
 	g_CS2AAdminManager.AssignAdminToPlayer(slot);
+	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
 
 	// Needs the admin entry above, since eligibility reads flags/group/immunity.
 	g_CS2ATagManager.LoadPlayerPref(slot, player->steamid64);
@@ -794,7 +737,6 @@ KHook::Return<void> CS2APlugin::Hook_ClientDisconnect(IServerGameClients *, CPla
 {
 	int slotIdx = slot.Get();
 	g_CS2AForwards.FireOnClientDisconnect(slotIdx);
-	g_CS2ACommManager.OnClientDisconnect(slotIdx);
 	g_CS2ATagManager.OnClientDisconnect(slotIdx);
 	g_CS2AAdminManager.ClearPlayerAdmin(slotIdx);
 	g_CS2APlayerManager.OnClientDisconnect(slotIdx);
@@ -833,8 +775,8 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 	// Chat flood detection (before command processing)
 	if (g_CS2AConfig.chatFlood.cooldown > 0.0f)
 	{
-		PlayerInfo *player = g_CS2APlayerManager.Get(slotIdx);
-		if (player && player->connected && !player->fakePlayer)
+		PlayerInfo *player = speaker;
+		if (!player->fakePlayer)
 		{
 			// Not curtime, which restarts every map and would make every message after a map change look like flooding.
 			double now = Plat_FloatTime();
@@ -846,9 +788,9 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 
 				if (player->chatMessageCount >= g_CS2AConfig.chatFlood.maxMessages)
 				{
-					// GagPlayer announces the gag itself, and returns false when a forward blocked it.
-					bool autoGagged = g_CS2AConfig.chatFlood.muteMinutes > 0 && !player->isGagged
-									  && g_CS2ACommManager.GagPlayer(slotIdx, g_CS2AConfig.chatFlood.muteMinutes, "Chat flood", -1);
+					// BlockPlayer announces the gag itself, and returns 0 when a forward blocked it.
+					bool autoGagged = g_CS2AConfig.chatFlood.gagMinutes > 0 && !player->gag.active
+									  && g_CS2ACommManager.BlockPlayer(slotIdx, COMM_GAG, g_CS2AConfig.chatFlood.gagMinutes, "Chat flood", -1) != 0;
 					if (!autoGagged)
 					{
 						CS2A_PrintToChatT(slotIdx, "Slow down! You are sending messages too fast.\n");
@@ -879,7 +821,7 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 	}
 
 	// Block gagged players from sending normal chat
-	if (g_CS2ACommandSystem.ShouldBlockChat(slotIdx))
+	if (g_CS2ACommManager.IsGagged(slotIdx))
 	{
 		MMU_LOG_INFO("Blocked chat from gagged player in slot %d\n", slotIdx);
 		return {KHook::Action::Supersede};
@@ -1002,13 +944,13 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 
 	// DB reconnection timer.
 	// IsConnecting() must be checked.
+	const int maxAttempts = g_CS2AConfig.general.maxReconnectAttempts;
 	if (m_bConfigLoaded && g_CS2ADatabase.IsInitialized() && !g_CS2ADatabase.IsConnected() && !g_CS2ADatabase.IsConnecting() && !m_bReconnectGaveUp
-		&& now >= m_flNextReconnect)
+		&& (maxAttempts <= 0 || m_iReconnectAttempts < maxAttempts) && now >= m_flNextReconnect)
 	{
 		m_flNextReconnect = now + g_CS2AConfig.general.retryTime;
 		m_iReconnectAttempts++;
 
-		const int maxAttempts = g_CS2AConfig.general.maxReconnectAttempts;
 		if (maxAttempts > 0)
 		{
 			MMU_LOG_INFO("Attempting database reconnection (attempt %d/%d)...\n", m_iReconnectAttempts, maxAttempts);
@@ -1018,31 +960,23 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 			MMU_LOG_INFO("Attempting database reconnection (attempt %d)...\n", m_iReconnectAttempts);
 		}
 
-		g_CS2ADatabase.Reconnect(
-			[this](bool success)
+		g_CS2ADatabase.Connect(
+			[this, maxAttempts](bool success)
 			{
 				if (success)
 				{
 					MMU_LOG_INFO("Database reconnected!\n");
 					OnDatabaseReady();
 				}
+				// Give up after the configured number of attempts (0 = unlimited) to stop log spam.
+				else if (maxAttempts > 0 && m_iReconnectAttempts >= maxAttempts && !m_bReconnectGaveUp)
+				{
+					m_bReconnectGaveUp = true;
+					MMU_LOG_WARN("Database reconnection failed after %d attempts. Giving up and running offline.\n", maxAttempts);
+				}
 			});
-
-		// Give up after the configured number of attempts (0 = unlimited) to stop log spam.
-		if (maxAttempts > 0 && m_iReconnectAttempts >= maxAttempts)
-		{
-			m_bReconnectGaveUp = true;
-			MMU_LOG_WARN("Database reconnection failed after %d attempts. Giving up and running offline.\n", maxAttempts);
-		}
 	}
 	return {KHook::Action::Ignore};
-}
-
-// A bot has no XUID, only FL_FAKECLIENT on its controller.
-static bool ControllerIsBot(CCSPlayerController *controller)
-{
-	const int16_t offset = schema::GetOffset("CBaseEntity", "m_fFlags");
-	return controller && offset > 0 && (*reinterpret_cast<uint32_t *>(reinterpret_cast<uintptr_t>(controller) + offset) & (1u << 8));
 }
 
 void CS2APlugin::OnLateLoad()
@@ -1065,13 +999,8 @@ void CS2APlugin::OnLateLoad()
 	for (int i = 0; i < globals->maxClients; i++)
 	{
 		PlayerInfo *player = g_CS2APlayerManager.Get(i);
-		if (!player)
+		if (!player || player->fakePlayer)
 		{
-			CCSPlayerController *bot = CCSPlayerController::FromSlot(i);
-			if (ControllerIsBot(bot))
-			{
-				g_CS2APlayerManager.OnClientConnected(i, bot->GetPlayerName(), 0, "", true);
-			}
 			continue;
 		}
 
@@ -1079,13 +1008,6 @@ void CS2APlugin::OnLateLoad()
 		// The ban and comm checks need the DB, so they run from CS2A_RecheckConnectedPlayers once it is ready.
 		// Their language was never queried either.
 		mmu::cvarquery::OnClientConnected(i, false);
-		player->authid = SteamID64ToAuthId(player->steamid64);
-
-		// Never handed to us, and an empty one breaks rendered chat, ban and comm log rows and sleuth.
-		if (CCSPlayerController *controller = CCSPlayerController::FromSlot(i))
-		{
-			player->name = controller->GetPlayerName();
-		}
 
 		MMU_LOG_INFO("Late load: processing player (%s) in slot %d\n", player->authid.c_str(), i);
 	}
@@ -1105,19 +1027,12 @@ void CS2APlugin::OnLevelInit(char const *pMapName, char const *pMapEntities, cha
 
 	g_CS2AMapManager.OnMapStart();
 
-	// Reload config and admins on map change
 	if (m_bSkipLevelInitReload)
 	{
 		m_bSkipLevelInitReload = false;
 	}
 	else
 	{
-		ReloadConfig();
-		g_CS2AAdminManager.ReloadAdmins();
+		ReloadAll(false);
 	}
-}
-
-void CS2APlugin::OnLevelShutdown()
-{
-	MMU_LOG_INFO("Map unloading.\n");
 }

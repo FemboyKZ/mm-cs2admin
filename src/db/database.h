@@ -42,12 +42,6 @@ public:
 		return m_conn.IsInitialized();
 	}
 
-	// True from the moment Shutdown() is called.
-	bool IsShuttingDown() const
-	{
-		return m_conn.IsShuttingDown();
-	}
-
 	bool IsSQLite() const
 	{
 		return m_conn.IsSQLite();
@@ -58,14 +52,8 @@ public:
 		return m_conn.IsMySQL();
 	}
 
-	// Attempt reconnection (called periodically when the connection is lost).
-	void Reconnect(std::function<void(bool)> callback);
-
 	// Convenience: run a query with a callback.
 	void Query(const char *query, std::function<void(ISQLQuery *)> callback);
-
-	// Convenience: run a formatted query with a callback.
-	void QueryFmt(std::function<void(ISQLQuery *)> callback, const char *fmt, ...);
 
 	// Escape a string for safe SQL insertion. Also works while disconnected, for queries headed to the offline queue.
 	std::string Escape(const char *str);
@@ -88,5 +76,11 @@ private:
 };
 
 extern CS2ADatabase g_CS2ADatabase;
+
+// False when the hostip/hostport convars are missing.
+bool CS2A_GetServerAddress(std::string &ip, int &port);
+
+// The sid new rows carry, 0 while ServerId is -1 and not detected yet.
+int CS2A_RowServerId();
 
 #endif // _INCLUDE_CS2A_DATABASE_H_

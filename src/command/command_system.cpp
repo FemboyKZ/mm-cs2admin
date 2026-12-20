@@ -1,11 +1,12 @@
 #include "command_system.h"
+#include "rcon.h"
+#include "weapons.h"
 #include "utils/chat_command.h"
-#include "utils/kv_parser.h"
 #include "utils/log.h"
 #include "utils/str.h"
-#include "map_manager.h"
-#include "src/chat/chat_processor.h"
 #include "src/compat/foreign_plugins.h"
+#include "src/map/map_manager.h"
+#include "src/menu/admin_menu.h"
 #include "src/menu/menu_bridge.h"
 #include "src/player/player_manager.h"
 #include "src/tags/tag_manager.h"
@@ -15,23 +16,21 @@
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
-#include "interfaces/cs2rockthevote/ics2rtv.h"
-#include "utils/maplist.h"
 #include "src/lang/translations.h"
+#include "src/utils/duration.h"
 #include "src/utils/print_utils.h"
 #include "src/utils/discord_notify.h"
 #include "sdk/entity/ccsplayercontroller.h"
 #include "sdk/entity/ccsplayerpawn.h"
 
-#include "tier0/logging.h"
-
 #include <algorithm>
 #include <ctime>
 #include <cctype>
-#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+
+using namespace menuflow;
 
 // Strip characters that could be interpreted as command separators by the engine.
 static std::string SanitizeForServerCommand(const std::string &input)
@@ -46,145 +45,6 @@ static std::string SanitizeForServerCommand(const std::string &input)
 		}
 	}
 	return result;
-}
-
-namespace
-{
-	class CCaptureLoggingListener : public ILoggingListener
-	{
-	public:
-		void Log(const LoggingContext_t * /*pContext*/, const tchar *pMessage) override
-		{
-			if (!pMessage || !*pMessage)
-			{
-				return;
-			}
-			// Cap to avoid runaway growth from a chatty command.
-			if (m_buffer.size() >= kMaxBytes)
-			{
-				m_truncated = true;
-				return;
-			}
-			size_t remaining = kMaxBytes - m_buffer.size();
-			size_t len = strlen(pMessage);
-			if (len > remaining)
-			{
-				m_buffer.append(pMessage, remaining);
-				m_truncated = true;
-			}
-			else
-			{
-				m_buffer.append(pMessage, len);
-			}
-		}
-
-		const std::string &Buffer() const
-		{
-			return m_buffer;
-		}
-
-		bool Truncated() const
-		{
-			return m_truncated;
-		}
-
-	private:
-		static constexpr size_t kMaxBytes = 8192;
-		std::string m_buffer;
-		bool m_truncated = false;
-	};
-} // namespace
-
-// Send captured spew text back to the player's console, line by line.
-static void ReplyConsoleOutput(int slot, const std::string &text, bool truncated)
-{
-	if (text.empty())
-	{
-		CS2A_ReplyToCommandT(slot, "(no output)\n");
-		return;
-	}
-
-	const size_t kMaxLines = 40;
-	size_t printed = 0;
-	size_t pos = 0;
-	bool tooMany = false;
-	while (pos < text.size())
-	{
-		size_t nl = text.find('\n', pos);
-		std::string line = (nl == std::string::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
-		if (!line.empty() && line.back() == '\r')
-		{
-			line.pop_back();
-		}
-		if (!line.empty())
-		{
-			if (printed >= kMaxLines)
-			{
-				tooMany = true;
-				break;
-			}
-			CS2A_PrintToClientT(slot, "%s\n", line.c_str());
-			printed++;
-		}
-		if (nl == std::string::npos)
-		{
-			break;
-		}
-		pos = nl + 1;
-	}
-
-	if (tooMany)
-	{
-		CS2A_PrintToClientT(slot, "[output truncated: too many lines]\n");
-	}
-	else if (truncated)
-	{
-		CS2A_PrintToClientT(slot, "[output truncated]\n");
-	}
-}
-
-// A password or token typed into !rcon would otherwise be stored in the log table and posted to Discord.
-static bool RconTextIsSecret(const std::string &cmd)
-{
-	const std::string lower = str::ToLower(cmd);
-	for (const char *word : {"password", "secret", "token", "setsteamaccount"})
-	{
-		if (lower.find(word) != std::string::npos)
-		{
-			return true;
-		}
-	}
-
-	// Whatever else the engine marks as not to be shown.
-	for (size_t pos = 0; pos < cmd.size();)
-	{
-		size_t end = cmd.find_first_of(" \t;\"", pos);
-		if (end == std::string::npos)
-		{
-			end = cmd.size();
-		}
-		if (end > pos)
-		{
-			ConVarRefAbstract cvar(cmd.substr(pos, end - pos).c_str());
-			if (cvar.IsConVarDataValid() && cvar.IsFlagSet(FCVAR_PROTECTED))
-			{
-				return true;
-			}
-		}
-		pos = end + 1;
-	}
-	return false;
-}
-
-// Metamod unloads on the spot, under the !rcon callback still running.
-static bool RconUnloadsPlugins(const CCommand &cc)
-{
-	if (cc.ArgC() < 2 || str::ToLower(cc.Arg(0)) != "meta")
-	{
-		return false;
-	}
-	const std::string sub = str::ToLower(cc.Arg(1));
-	return sub == "unload" || sub == "force_unload" || sub == "clear" || sub == "refresh";
 }
 
 // Validate an IPv4 address string (e.g. "192.168.1.1").
@@ -238,15 +98,7 @@ static bool IsValidIPv4(const char *ip)
 // Checks against an admin record rather than a live slot, for a target who is not connected.
 static bool CheckImmunityAgainst(int callerSlot, int targetImmunity)
 {
-	if (callerSlot < 0 || g_CS2AAdminManager.PlayerHasFlag(callerSlot, ADMFLAG_ROOT))
-	{
-		return true;
-	}
-
-	const AdminEntry *callerAdmin = g_CS2AAdminManager.GetPlayerAdmin(callerSlot);
-	int callerImm = callerAdmin ? callerAdmin->immunity : 0;
-
-	if (targetImmunity > 0 && callerImm <= targetImmunity)
+	if (!g_CS2AAdminManager.CanTarget(callerSlot, targetImmunity))
 	{
 		CS2A_ReplyToCommandT(callerSlot, "Cannot target this player (higher immunity).\n");
 		return false;
@@ -257,12 +109,19 @@ static bool CheckImmunityAgainst(int callerSlot, int targetImmunity)
 // True when the action is allowed. Console, self, root and non-admin targets always pass.
 static bool CheckImmunity(int callerSlot, int targetSlot)
 {
-	if (callerSlot == targetSlot)
+	if (!g_CS2AAdminManager.CanTargetSlot(callerSlot, targetSlot))
 	{
-		return true;
+		CS2A_ReplyToCommandT(callerSlot, "Cannot target this player (higher immunity).\n");
+		return false;
 	}
-	const AdminEntry *targetAdmin = g_CS2AAdminManager.GetPlayerAdmin(targetSlot);
-	return CheckImmunityAgainst(callerSlot, targetAdmin ? targetAdmin->immunity : 0);
+	return true;
+}
+
+// CommandPrefix may list several characters.
+static std::string CommandPrefix()
+{
+	const std::string &prefixes = g_CS2AConfig.general.commandPrefix;
+	return prefixes.empty() ? "!" : prefixes.substr(0, 1);
 }
 
 // Minutes from a time argument, 0 for permanent. False after replying.
@@ -275,62 +134,6 @@ static bool ParseDurationArg(int slot, const std::string &arg, int &minutes)
 		return false;
 	}
 	return true;
-}
-
-// Read an argument as a SteamID in any accepted format and hand back the normalized STEAM_0:Y:Z form.
-// Anything else is rejected, since the unban and addban queries match on the suffix and a LIKE wildcard would match every row.
-static bool ParseSteamIDArg(const std::string &arg, std::string &out)
-{
-	std::string normalized = NormalizeAuthId(arg);
-	if (normalized.empty())
-	{
-		return false;
-	}
-
-	out = std::move(normalized);
-	return true;
-}
-
-// Who a Discord notice is about and who did it.
-// Read before the action runs, since a ban's kick resets the target's PlayerInfo, and the admin's too when they ban themselves.
-struct DiscordTarget
-{
-	std::string adminName;
-	uint64_t adminSteamid64 = 0;
-	std::string name;
-	uint64_t steamid64 = 0;
-};
-
-static DiscordTarget CaptureDiscordTarget(int adminSlot, int targetSlot)
-{
-	DiscordTarget target;
-	target.adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
-	if (PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot))
-	{
-		target.adminSteamid64 = admin->steamid64;
-	}
-	if (PlayerInfo *player = g_CS2APlayerManager.Get(targetSlot))
-	{
-		target.name = player->name;
-		target.steamid64 = player->steamid64;
-	}
-	return target;
-}
-
-// Sent only once the action went through, so a forward that blocks it doesn't leave a notice for something that never happened.
-// durationMinutes -1 leaves the duration line out.
-static void NotifyDiscordOnPlayer(const char *action, const DiscordTarget &target, const char *reason = nullptr, int durationMinutes = -1)
-{
-	g_CS2ADiscord.NotifyAdminAction(target.adminName.c_str(), action, target.name.c_str(), reason, durationMinutes, target.adminSteamid64,
-									target.steamid64);
-}
-
-// For a target that is not a live player, like a SteamID, an IP or a map.
-static void NotifyDiscordOnText(int adminSlot, const char *action, const char *target, const char *reason = nullptr, int durationMinutes = -1,
-								const char *output = nullptr)
-{
-	DiscordTarget admin = CaptureDiscordTarget(adminSlot, -1);
-	g_CS2ADiscord.NotifyAdminAction(admin.adminName.c_str(), action, target, reason, durationMinutes, admin.adminSteamid64, 0, output);
 }
 
 // Names what a silence or unsilence actually did, given the COMM_MUTE/COMM_GAG bits it returned. Null when it did nothing.
@@ -381,7 +184,8 @@ static bool ParseBlockArgs(int slot, const mmu::Args &args, const char *defaultR
 // A SteamID in any format also covers offline players, anything else is an online target. False after replying.
 static bool ResolveHistoryTarget(int slot, const std::string &arg, std::string &authid)
 {
-	if (ParseSteamIDArg(arg, authid))
+	authid = NormalizeAuthId(arg);
+	if (!authid.empty())
 	{
 		return true;
 	}
@@ -557,15 +361,17 @@ void CS2ACommandSystem::ParseAndRun(const std::string &name, const Command &comm
 void CS2ACommandSystem::ReplyUsage(int slot, const char *name) const
 {
 	auto it = m_commands.find(name);
-	if (it != m_commands.end() && it->second.usage[0])
+	if (it == m_commands.end() || !it->second.usage[0])
 	{
-		CS2A_ReplyToCommandT(slot, it->second.usage);
+		return;
 	}
-}
-
-bool CS2ACommandSystem::ShouldBlockChat(int slot)
-{
-	return g_CS2ACommManager.IsGagged(slot);
+	// Usage lines are written with "!".
+	std::string text = CS2A_Translate(slot, it->second.usage);
+	if (const size_t bang = text.find('!'); bang != std::string::npos)
+	{
+		text.replace(bang, 1, CommandPrefix());
+	}
+	CS2A_ReplyToCommand(slot, "%s", text.c_str());
 }
 
 void CS2ACommandSystem::PromptText(int slot, std::function<void(int slot, const std::string &text)> onText, std::function<void(int slot)> onCancel)
@@ -666,9 +472,10 @@ bool CS2ACommandSystem::ProcessChatMessage(int slot, const char *message, bool t
 		return false;
 	}
 
-	// A password must never reach chat, nor a relay asking IsChatHidden.
-	silent = cmd.silent || it->first == "adminpass";
-	if (it->first == "adminpass" && mmu::ValidSlot(slot))
+	// A password must never reach chat, nor a relay asking IsChatHidden. An rcon line can carry one too.
+	const bool hidden = it->first == "adminpass" || it->first == "rcon" || it->first == "pm";
+	silent = cmd.silent || hidden;
+	if (hidden && mmu::ValidSlot(slot))
 	{
 		m_sayHidden[slot] = true;
 	}
@@ -676,857 +483,8 @@ bool CS2ACommandSystem::ProcessChatMessage(int slot, const char *message, bool t
 	return true;
 }
 
-// Menu flows (only reachable when mm-cs2menus is loaded).
-//
-// Each flow ends by re-dispatching the matching chat command with its args built in code,
-// so all permission / immunity / logging / Discord logic is reused.
-// Targets are encoded as "$<steamid64>" (or "#<slot>" for bots) which CS2A_FindTarget resolves back to a live slot.
-
 namespace
 {
-	// Split a comma-separated config list, trimming whitespace around each entry.
-	std::vector<std::string> SplitCsv(const std::string &raw)
-	{
-		std::vector<std::string> out;
-		size_t pos = 0;
-		while (pos <= raw.size())
-		{
-			size_t comma = raw.find(',', pos);
-			std::string tok = (comma == std::string::npos) ? raw.substr(pos) : raw.substr(pos, comma - pos);
-
-			size_t b = tok.find_first_not_of(" \t");
-			size_t e = tok.find_last_not_of(" \t");
-			if (b != std::string::npos)
-			{
-				out.push_back(tok.substr(b, e - b + 1));
-			}
-
-			if (comma == std::string::npos)
-			{
-				break;
-			}
-			pos = comma + 1;
-		}
-		return out;
-	}
-
-	// "12 minutes left", "permanent" or "session" for an active comm block.
-	std::string BlockRemaining(int slot, bool session, double expires)
-	{
-		if (session)
-		{
-			return CS2A_Translate(slot, "session");
-		}
-		if (expires <= 0.0)
-		{
-			return CS2A_Translate(slot, "permanent");
-		}
-		int minutes = static_cast<int>(std::ceil((expires - Plat_FloatTime()) / 60.0));
-		return CS2A_Format(slot, "%s left", CS2A_FormatDuration(slot, std::max(1, minutes)).c_str());
-	}
-
-	struct TeamSection
-	{
-		int team;
-		const char *name;
-	};
-
-	constexpr TeamSection kTeamSections[] = {{3, "Counter-Terrorists"}, {2, "Terrorists"}, {1, "Spectators"}, {0, "Unassigned"}};
-
-	// Picker items for connected players, a section per team.
-	// info = "$<steamid64>" for real players, "#<slot>" for bots.
-	// commFilter (COMM_MUTE / COMM_GAG bits) greys out players without those blocks and shows the time left.
-	std::vector<AdminMenuItem> BuildPlayerItems(int callerSlot, bool includeBots, bool excludeSelf, int commFilter = 0)
-	{
-		std::vector<AdminMenuItem> items;
-		CGlobalVars *globals = mmu::GetGameGlobals();
-		int maxClients = globals ? globals->maxClients : MAXPLAYERS;
-
-		for (const TeamSection &section : kTeamSections)
-		{
-			for (int i = 0; i < maxClients; i++)
-			{
-				PlayerInfo *p = g_CS2APlayerManager.Get(i);
-				if (!p || !p->connected)
-				{
-					continue;
-				}
-				if (p->fakePlayer && !includeBots)
-				{
-					continue;
-				}
-				if (excludeSelf && i == callerSlot)
-				{
-					continue;
-				}
-				CCSPlayerController *controller = CCSPlayerController::FromSlot(i);
-				int team = controller ? controller->m_iTeamNum() : 0;
-				if (team != section.team && !(section.team == 0 && (team < 0 || team > 3)))
-				{
-					continue;
-				}
-
-				AdminMenuItem item;
-				item.text = p->name;
-				item.section = CS2A_Translate(callerSlot, section.name);
-				if (p->fakePlayer || p->steamid64 == 0)
-				{
-					item.info = "#" + std::to_string(i);
-				}
-				else
-				{
-					item.info = "$" + std::to_string(p->steamid64);
-				}
-				if (commFilter != 0)
-				{
-					std::vector<std::string> blocks;
-					if ((commFilter & COMM_MUTE) && (p->isMuted || p->isSessionMuted))
-					{
-						blocks.push_back(
-							CS2A_Format(callerSlot, "mute %s", BlockRemaining(callerSlot, p->isSessionMuted, p->muteExpireTime).c_str()));
-					}
-					if ((commFilter & COMM_GAG) && (p->isGagged || p->isSessionGagged))
-					{
-						blocks.push_back(CS2A_Format(callerSlot, "gag %s", BlockRemaining(callerSlot, p->isSessionGagged, p->gagExpireTime).c_str()));
-					}
-					item.disabled = blocks.empty();
-					for (const std::string &block : blocks)
-					{
-						item.subtext += (item.subtext.empty() ? "" : ", ") + block;
-					}
-				}
-				else if (team >= 2 && controller && !controller->m_bPawnIsAlive())
-				{
-					item.subtext = CS2A_Translate(callerSlot, "Dead");
-				}
-				items.push_back(std::move(item));
-			}
-		}
-		return items;
-	}
-
-	// Duration menu items, labelled via CS2A_FormatDuration, info = the minutes value.
-	std::vector<AdminMenuItem> BuildDurationItems(int slot)
-	{
-		std::vector<AdminMenuItem> items;
-		for (const std::string &tok : SplitCsv(g_CS2AConfig.menu.durations))
-		{
-			int mins = CS2A_ParseDuration(tok.c_str());
-			if (mins < 0)
-			{
-				continue;
-			}
-			AdminMenuItem item;
-			item.text = CS2A_FormatDuration(slot, mins);
-			item.info = std::to_string(mins);
-			items.push_back(std::move(item));
-		}
-		return items;
-	}
-
-	// Reason presets with "Other" last, which asks in chat.
-	std::vector<std::string> ReasonOptions(int slot)
-	{
-		std::vector<std::string> reasons;
-		for (const std::string &reason : SplitCsv(g_CS2AConfig.menu.reasons))
-		{
-			std::string lower = str::ToLower(reason);
-			if (lower != "other")
-			{
-				reasons.push_back(reason);
-			}
-		}
-		reasons.push_back(CS2A_Translate(slot, "Other"));
-		return reasons;
-	}
-
-	// minutes is "" for an untimed action.
-	using PunishFn = std::function<void(int slot, const std::string &minutes, const std::string &reason)>;
-
-	// Duration when timed, Reason and a confirm row, on top of the menu before it. "Other" takes the reason from the admin's
-	// next chat line, the form hidden meanwhile and back on "cancel".
-	// `verb` is the action's phrase key, translated here for the title and the confirm row.
-	void ShowPunishForm(int slot, const std::string &verb, const std::string &name, bool timed, PunishFn apply)
-	{
-		std::vector<AdminMenuItem> durations = timed ? BuildDurationItems(slot) : std::vector<AdminMenuItem>();
-		if (timed && durations.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No menu durations configured. Check Menu > Durations in core.cfg\n");
-			return;
-		}
-		std::vector<std::string> reasons = ReasonOptions(slot);
-		const std::string confirm = CS2A_Translate(slot, verb.c_str());
-		const std::string title = confirm + ": " + name;
-
-		std::vector<AdminFormField> fields;
-		if (timed)
-		{
-			AdminFormField duration;
-			duration.text = CS2A_Translate(slot, "Duration");
-			for (const AdminMenuItem &d : durations)
-			{
-				duration.options.push_back(d.text);
-			}
-			fields.push_back(std::move(duration));
-		}
-		AdminFormField reason;
-		reason.text = CS2A_Translate(slot, "Reason");
-		reason.options = reasons;
-		fields.push_back(std::move(reason));
-
-		AdminMenuBridge::Options options;
-		options.push = true;
-		options.keepOpen = true;
-		g_AdminMenus.ShowForm(
-			slot, title.c_str(), fields, confirm.c_str(),
-			[timed, durations, reasons, apply](int s, const std::vector<int> &values)
-			{
-				const std::string minutes = timed ? durations[values[0]].info : std::string();
-				const int choice = values.back();
-				if (choice < static_cast<int>(reasons.size()) - 1)
-				{
-					g_AdminMenus.CancelMenu(s);
-					apply(s, minutes, reasons[choice]);
-					return;
-				}
-				CS2A_ReplyToCommandT(s, "Type the reason in chat, or cancel to stop.\n");
-				g_AdminMenus.Suspend(s);
-				g_CS2ACommandSystem.PromptText(
-					s,
-					[apply, minutes](int s2, const std::string &text)
-					{
-						g_AdminMenus.CancelMenu(s2);
-						apply(s2, minutes, text);
-					},
-					[](int s2) { g_AdminMenus.Resume(s2); });
-			},
-			options);
-	}
-
-	// player -> duration and reason -> !<cmd> <target> time=<minutes> reason=<reason>
-	// Untimed: player -> reason -> !<cmd> <target> reason=<reason>, with the caller left out of the list.
-	void StartPunishFlow(int slot, std::string cmd, std::string verb, bool timed = true, bool push = false)
-	{
-		// !ban refuses the caller too.
-		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, false, !timed || cmd == "ban");
-		if (players.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-
-		std::string pickTitle = CS2A_Format(slot, "%s: select player", CS2A_Translate(slot, verb.c_str()).c_str());
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [cmd, verb, timed, push](int s) { StartPunishFlow(s, cmd, verb, timed, push); };
-		g_AdminMenus.ShowMenu(
-			slot, pickTitle.c_str(), players,
-			[cmd, verb, timed, players](int s, int item, const std::string &target)
-			{
-				ShowPunishForm(s, verb, players[item].text, timed,
-							   [cmd, target](int s2, const std::string &minutes, const std::string &reason)
-							   {
-								   mmu::Args args;
-								   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-								   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s2);
-							   });
-			},
-			options);
-	}
-
-	// "42s ago", "12m ago" or "3h ago".
-	std::string FormatAgo(int slot, double seconds)
-	{
-		int secs = seconds > 0.0 ? static_cast<int>(seconds) : 0;
-		if (secs < 60)
-		{
-			return CS2A_Format(slot, "%ds ago", secs);
-		}
-		if (secs < 3600)
-		{
-			return CS2A_Format(slot, "%dm ago", secs / 60);
-		}
-		return CS2A_Format(slot, "%dh ago", secs / 3600);
-	}
-
-	// recently disconnected -> duration and reason -> !addban <steamid64> time=<minutes> reason=<reason>
-	void StartOfflineBanFlow(int slot, bool push = false)
-	{
-		const auto &disconnected = g_CS2APlayerManager.GetDisconnectedPlayers();
-		double now = Plat_FloatTime();
-		std::vector<AdminMenuItem> items;
-		// Most recent first.
-		for (int i = static_cast<int>(disconnected.size()) - 1; i >= 0; i--)
-		{
-			const DisconnectedPlayer &dc = disconnected[i];
-			if (dc.steamid64 == 0)
-			{
-				continue;
-			}
-			AdminMenuItem item;
-			item.text = dc.name;
-			item.info = std::to_string(dc.steamid64);
-			item.subtext = dc.disconnectTime > 0.0 ? FormatAgo(slot, now - dc.disconnectTime) : std::string();
-			items.push_back(std::move(item));
-		}
-		if (items.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No recently disconnected players.\n");
-			return;
-		}
-
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [push](int s) { StartOfflineBanFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items,
-			[items](int s, int item, const std::string &steamid)
-			{
-				ShowPunishForm(s, "Ban", items[item].text, true,
-							   [steamid](int s2, const std::string &minutes, const std::string &reason)
-							   {
-								   mmu::Args args;
-								   args.Set("steamid", steamid).Set("time", minutes).Set("reason", reason);
-								   g_CS2ACommandSystem.DispatchConsoleCommand("addban", args, s2);
-							   });
-			},
-			options);
-	}
-
-	// player -> !<cmd> <target>
-	// commFilter as in BuildPlayerItems.
-	void StartTargetOnlyFlow(int slot, std::string cmd, std::string verb, bool includeBots, bool excludeSelf, int commFilter = 0, bool push = false)
-	{
-		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, includeBots, excludeSelf, commFilter);
-		if (std::none_of(players.begin(), players.end(), [](const AdminMenuItem &p) { return !p.disabled; }))
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-
-		std::string title = CS2A_Format(slot, "%s: select player", CS2A_Translate(slot, verb.c_str()).c_str());
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [cmd, verb, includeBots, excludeSelf, commFilter, push](int s)
-		{ StartTargetOnlyFlow(s, cmd, verb, includeBots, excludeSelf, commFilter, push); };
-		g_AdminMenus.ShowMenu(
-			slot, title.c_str(), players, [cmd](int s, int, const std::string &target)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s); }, options);
-	}
-
-	// map list -> !map <mapname|workshopid|url>
-	void StartMapFlow(int slot, bool push = false)
-	{
-		auto changeMap = [](int s, const std::string &mapArg)
-		{ g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", mapArg), s); };
-
-		// Not cached, rtv may unload. ShutdownRtv drops the callback.
-		ICS2RTV *rtv = static_cast<ICS2RTV *>(g_SMAPI->MetaFactory(CS2RTV_INTERFACE, nullptr, nullptr));
-		if (rtv
-			&& rtv->ShowMapMenu(g_PLID, slot, CS2A_Translate(slot, "Change Map").c_str(), push,
-								[changeMap](int s, const char *map) { changeMap(s, map); }))
-		{
-			return;
-		}
-
-		std::vector<AdminMenuItem> items;
-		for (const MapEntry *m : g_CS2AMapManager.GetSortedMaps())
-		{
-			AdminMenuItem item;
-			item.text = m->displayName.empty() ? m->mapName : m->displayName;
-			item.info = (m->isWorkshop && !m->workshopId.empty()) ? m->workshopId : m->mapName;
-			items.push_back(std::move(item));
-		}
-		if (items.empty())
-		{
-			CS2A_ReplyToCommandT(slot, g_CS2AMapManager.NoMapsPhrase());
-			return;
-		}
-
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.mapList = true;
-		options.rebuild = [push](int s) { StartMapFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Change Map").c_str(), items, [changeMap](int s, int, const std::string &mapArg) { changeMap(s, mapArg); },
-			options);
-	}
-
-	// !map <partial name> with several matches -> !map <mapname|workshopid|url>
-	void ShowMapMatches(int slot, std::vector<const MapEntry *> matches)
-	{
-		auto name = [](const MapEntry *m) -> const std::string & { return m->displayName.empty() ? m->mapName : m->displayName; };
-		std::stable_sort(matches.begin(), matches.end(), [&](const MapEntry *a, const MapEntry *b) { return mmu::MapNameLess(name(a), name(b)); });
-
-		std::vector<AdminMenuItem> items;
-		for (const MapEntry *m : matches)
-		{
-			AdminMenuItem item;
-			item.text = name(m);
-			item.info = (m->isWorkshop && !m->workshopId.empty()) ? m->workshopId : m->mapName;
-			items.push_back(std::move(item));
-		}
-
-		AdminMenuBridge::Options options;
-		options.mapList = true;
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Matching Maps").c_str(), items, [](int s, int, const std::string &mapArg)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", mapArg), s); }, options);
-	}
-
-	// Giveable items grouped by category for the !give picker.
-	// Classnames and display names follow CS2Fixes' weapon table.
-	// Cosmetic knife variants are collapsed to a single "Knife" since GiveNamedItem("weapon_knife") covers them.
-	struct WeaponEntry
-	{
-		const char *classname;
-		const char *display;
-		const char *category;
-	};
-
-	const WeaponEntry kWeapons[] = {
-		{"weapon_deagle", "Desert Eagle", "Pistols"},
-		{"weapon_elite", "Dual Berettas", "Pistols"},
-		{"weapon_fiveseven", "Five-SeveN", "Pistols"},
-		{"weapon_glock", "Glock-18", "Pistols"},
-		{"weapon_tec9", "Tec-9", "Pistols"},
-		{"weapon_hkp2000", "P2000", "Pistols"},
-		{"weapon_p250", "P250", "Pistols"},
-		{"weapon_cz75a", "CZ75-Auto", "Pistols"},
-		{"weapon_usp_silencer", "USP-S", "Pistols"},
-		{"weapon_revolver", "R8 Revolver", "Pistols"},
-
-		{"weapon_ak47", "AK-47", "Rifles"},
-		{"weapon_m4a1", "M4A4", "Rifles"},
-		{"weapon_m4a1_silencer", "M4A1-S", "Rifles"},
-		{"weapon_aug", "AUG", "Rifles"},
-		{"weapon_sg556", "SG 553", "Rifles"},
-		{"weapon_famas", "Famas", "Rifles"},
-		{"weapon_galilar", "Galil AR", "Rifles"},
-
-		{"weapon_awp", "AWP", "Snipers"},
-		{"weapon_ssg08", "SSG 08", "Snipers"},
-		{"weapon_scar20", "SCAR-20", "Snipers"},
-		{"weapon_g3sg1", "G3SG1", "Snipers"},
-
-		{"weapon_mac10", "MAC-10", "SMGs"},
-		{"weapon_mp9", "MP9", "SMGs"},
-		{"weapon_mp7", "MP7", "SMGs"},
-		{"weapon_mp5sd", "MP5-SD", "SMGs"},
-		{"weapon_ump45", "UMP-45", "SMGs"},
-		{"weapon_p90", "P90", "SMGs"},
-		{"weapon_bizon", "PP-Bizon", "SMGs"},
-
-		{"weapon_nova", "Nova", "Heavy"},
-		{"weapon_xm1014", "XM1014", "Heavy"},
-		{"weapon_mag7", "MAG-7", "Heavy"},
-		{"weapon_sawedoff", "Sawed-Off", "Heavy"},
-		{"weapon_m249", "M249", "Heavy"},
-		{"weapon_negev", "Negev", "Heavy"},
-
-		{"weapon_hegrenade", "HE Grenade", "Grenades"},
-		{"weapon_flashbang", "Flashbang", "Grenades"},
-		{"weapon_smokegrenade", "Smoke Grenade", "Grenades"},
-		{"weapon_molotov", "Molotov", "Grenades"},
-		{"weapon_incgrenade", "Incendiary", "Grenades"},
-		{"weapon_decoy", "Decoy", "Grenades"},
-
-		{"item_kevlar", "Kevlar Vest", "Equipment"},
-		{"item_assaultsuit", "Kevlar + Helmet", "Equipment"},
-		{"item_defuser", "Defuser", "Equipment"},
-		{"weapon_taser", "Zeus x27", "Equipment"},
-		{"weapon_knife", "Knife", "Equipment"},
-	};
-
-	// 0 primary, 1 pistol, -1 anything else.
-	int WeaponGearSlot(const char *classname)
-	{
-		for (const WeaponEntry &w : kWeapons)
-		{
-			if (strcmp(w.classname, classname) != 0)
-			{
-				continue;
-			}
-			if (!strcmp(w.category, "Pistols"))
-			{
-				return 1;
-			}
-			if (!strcmp(w.category, "Rifles") || !strcmp(w.category, "Snipers") || !strcmp(w.category, "SMGs") || !strcmp(w.category, "Heavy"))
-			{
-				return 0;
-			}
-			return -1;
-		}
-		return -1;
-	}
-
-	// A section per category, kWeapons keeps each one contiguous.
-	std::vector<AdminMenuItem> BuildWeaponItems(int slot)
-	{
-		std::vector<AdminMenuItem> items;
-		for (const WeaponEntry &w : kWeapons)
-		{
-			AdminMenuItem item;
-			item.text = w.display;
-			item.info = w.classname;
-			item.section = CS2A_Translate(slot, w.category);
-			// Icons are named after the classname without its prefix.
-			const std::string classname = w.classname;
-			item.image = classname.substr(classname.find('_') + 1);
-			items.push_back(std::move(item));
-		}
-		return items;
-	}
-
-	// weapon grid -> !give <target> <classname>, on top of the menu before it.
-	void ShowWeaponPicker(int slot, const std::string &target)
-	{
-		AdminMenuBridge::Options options;
-		options.push = true;
-		options.layout = MenuLayout::Grid;
-		options.tiles = MenuTileSize::Medium;
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Give: select weapon").c_str(), BuildWeaponItems(slot),
-			[target](int s, int, const std::string &classname)
-			{
-				mmu::Args args;
-				args.Set("player", target).Set("weapon", classname);
-				g_CS2ACommandSystem.DispatchConsoleCommand("give", args, s);
-			},
-			options);
-	}
-
-	// player -> weapon -> !give <target> <classname>
-	void StartGiveFlow(int slot, bool push = false)
-	{
-		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, true, false);
-		if (players.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [push](int s) { StartGiveFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Give: select player").c_str(), players,
-			[](int s, int, const std::string &target) { ShowWeaponPicker(s, target); }, options);
-	}
-
-	// The slot behind a picker's info, or -1 once that player is gone.
-	int SlotFromTargetInfo(const std::string &info)
-	{
-		if (info.size() < 2)
-		{
-			return -1;
-		}
-		if (info[0] == '$')
-		{
-			return g_CS2APlayerManager.FindSlotBySteamID64(strtoull(info.c_str() + 1, nullptr, 10));
-		}
-		if (info[0] == '#')
-		{
-			int slot = atoi(info.c_str() + 1);
-			PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-			return p && p->connected ? slot : -1;
-		}
-		return -1;
-	}
-
-	// player -> applicable comm actions -> punish form, or the lift directly.
-	void StartCommsFlow(int slot, bool push = false)
-	{
-		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, false, false);
-		if (players.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-
-		AdminMenuBridge::Options pickOptions;
-		pickOptions.push = push;
-		pickOptions.rebuild = [push](int s) { StartCommsFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Gag / Mute: select player").c_str(), players,
-			[players](int s, int item, const std::string &target)
-			{
-				PlayerInfo *p = g_CS2APlayerManager.Get(SlotFromTargetInfo(target));
-				if (!p)
-				{
-					CS2A_ReplyToCommandT(s, "No valid targets online.\n");
-					return;
-				}
-				const bool muted = p->isMuted || p->isSessionMuted;
-				const bool gagged = p->isGagged || p->isSessionGagged;
-
-				struct Action
-				{
-					const char *cmd;
-					const char *verb;
-					bool timed;
-					bool show;
-				};
-				const Action actions[] = {
-					{"mute", "Mute", true, !muted},
-					{"unmute", "Unmute", false, muted},
-					{"gag", "Gag", true, !gagged},
-					{"ungag", "Ungag", false, gagged},
-					{"silence", "Silence", true, !muted || !gagged},
-					{"unsilence", "Unsilence", false, muted && gagged},
-				};
-				std::vector<AdminMenuItem> items;
-				for (const Action &action : actions)
-				{
-					if (action.show && g_CS2ACommandSystem.CanRun(s, action.cmd))
-					{
-						items.push_back({CS2A_Translate(s, action.verb), action.cmd, false});
-					}
-				}
-				if (items.empty())
-				{
-					CS2A_ReplyToCommandT(s, "You do not have permission to use this command.\n");
-					return;
-				}
-
-				const std::string name = players[item].text;
-				AdminMenuBridge::Options actionOptions;
-				actionOptions.push = true;
-				g_AdminMenus.ShowMenu(
-					s, (CS2A_Translate(s, "Gag / Mute") + ": " + name).c_str(), items,
-					[name, target](int s2, int, const std::string &cmd)
-					{
-						if (cmd != "mute" && cmd != "gag" && cmd != "silence")
-						{
-							g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s2);
-							return;
-						}
-						std::string verb = cmd == "mute" ? "Mute" : (cmd == "gag" ? "Gag" : "Silence");
-						ShowPunishForm(s2, verb, name, true,
-									   [cmd, target](int s3, const std::string &minutes, const std::string &reason)
-									   {
-										   mmu::Args args;
-										   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-										   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s3);
-									   });
-					},
-					actionOptions);
-			},
-			pickOptions);
-	}
-
-	// A player's page: every action the caller may take on them, as showcase buttons in tabs, the team's logo beside them.
-	// Each opens on top of the page, or runs at once when it needs nothing more.
-	void ShowPlayerPage(int slot, const std::string &target, bool push)
-	{
-		const int targetSlot = SlotFromTargetInfo(target);
-		PlayerInfo *p = g_CS2APlayerManager.Get(targetSlot);
-		if (!p)
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-		CCSPlayerController *controller = CCSPlayerController::FromSlot(targetSlot);
-		const int team = controller ? controller->m_iTeamNum() : 0;
-		const bool human = !p->fakePlayer && p->steamid64 != 0;
-		const bool self = targetSlot == slot;
-		const bool muted = p->isMuted || p->isSessionMuted;
-		const bool gagged = p->isGagged || p->isSessionGagged;
-		const std::string name = p->name;
-
-		struct Action
-		{
-			const char *section;
-			const char *label;
-			const char *cmd;
-			bool show;
-		};
-
-		// Bans, kicks and comm blocks only reach real players, banning or kicking yourself is left out like in their lists.
-		const Action actions[] = {
-			{"Punish", "Ban", "ban", human && !self},
-			{"Punish", "Kick", "kick", human && !self},
-			{"Punish", "Slay", "slay", team >= 2 && controller && controller->m_bPawnIsAlive()},
-			{"Chat", "Mute", "mute", human && !muted},
-			{"Chat", "Unmute", "unmute", human && muted},
-			{"Chat", "Gag", "gag", human && !gagged},
-			{"Chat", "Ungag", "ungag", human && gagged},
-			{"Chat", "Silence", "silence", human && (!muted || !gagged)},
-			{"Chat", "Unsilence", "unsilence", human && muted && gagged},
-			{"Items", "Give Weapon", "give", team >= 2},
-			{"Items", "Strip Weapons", "strip", team >= 2},
-			{"Info", "Who", "who", human},
-			{"Info", "Ban History", "listbans", human},
-			{"Info", "Comm History", "listcomms", human},
-		};
-		std::vector<AdminMenuItem> items;
-		for (const Action &action : actions)
-		{
-			if (action.show && g_CS2ACommandSystem.CanRun(slot, action.cmd))
-			{
-				AdminMenuItem item;
-				item.text = CS2A_Translate(slot, action.label);
-				item.info = action.cmd;
-				item.section = CS2A_Translate(slot, action.section);
-				items.push_back(std::move(item));
-			}
-		}
-		if (items.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "You do not have permission to use this command.\n");
-			return;
-		}
-
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.layout = MenuLayout::Showcase;
-		options.image = team == 3 ? "ct_logo" : team == 2 ? "t_logo" : "";
-		options.rebuild = [target, push](int s) { ShowPlayerPage(s, target, push); };
-		g_AdminMenus.ShowMenu(
-			slot, name.c_str(), items,
-			[target, name](int s, int, const std::string &cmd)
-			{
-				const bool timed = cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
-				if (timed || cmd == "kick")
-				{
-					const std::string verb = cmd == "ban"    ? "Ban"
-											 : cmd == "kick" ? "Kick"
-											 : cmd == "mute" ? "Mute"
-											 : cmd == "gag"  ? "Gag"
-															 : "Silence";
-					ShowPunishForm(s, verb, name, timed,
-								   [cmd, target](int s2, const std::string &minutes, const std::string &reason)
-								   {
-									   mmu::Args args;
-									   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-									   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s2);
-								   });
-					return;
-				}
-				if (cmd == "give")
-				{
-					ShowWeaponPicker(s, target);
-					return;
-				}
-				g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s);
-			},
-			options);
-	}
-
-	// player -> their page
-	void StartPlayersFlow(int slot, bool push = false)
-	{
-		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, true, false);
-		if (players.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No valid targets online.\n");
-			return;
-		}
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [push](int s) { StartPlayersFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Players").c_str(), players, [](int s, int, const std::string &target) { ShowPlayerPage(s, target, true); },
-			options);
-	}
-
-	// cfg/cs2admin/adminmenu_cfgs.txt, SourceMod's format.
-	std::vector<AdminMenuItem> LoadMenuConfigs()
-	{
-		std::vector<AdminMenuItem> items;
-		char path[512];
-		snprintf(path, sizeof(path), "%s/cfg/cs2admin/adminmenu_cfgs.txt", g_SMAPI->GetBaseDir());
-		kv::LoadFile(
-			path,
-			[](const std::string &, const std::string &key, const std::string &value, void *userdata)
-			{
-				// Entries include cfg/, exec runs from there.
-				std::string file = key.rfind("cfg/", 0) == 0 ? key.substr(4) : key;
-				static_cast<std::vector<AdminMenuItem> *>(userdata)->push_back({value.empty() ? key : value, file, false});
-			},
-			&items);
-		return items;
-	}
-
-	// config list -> !execcfg <file>
-	void StartExecCfgFlow(int slot, bool push = false)
-	{
-		std::vector<AdminMenuItem> items = LoadMenuConfigs();
-		if (items.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "No configs listed. Add them to cfg/cs2admin/adminmenu_cfgs.txt\n");
-			return;
-		}
-		AdminMenuBridge::Options options;
-		options.push = push;
-		options.rebuild = [push](int s) { StartExecCfgFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Execute Config").c_str(), items, [](int s, int, const std::string &file)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand("execcfg", mmu::Args().Set("file", file), s); }, options);
-	}
-
-	// SourceMod's sm_admin: every admin tool the caller may use, in SourceMod's categories.
-	struct AdminMenuEntry
-	{
-		const char *section;
-		const char *label;
-		const char *command; // its permission shows or hides the entry
-		void (*open)(int slot);
-	};
-
-	const AdminMenuEntry kAdminMenu[] = {
-		{"Player Commands", "Players", "who", [](int s) { StartPlayersFlow(s, true); }},
-		{"Player Commands", "Ban", "ban", [](int s) { StartPunishFlow(s, "ban", "Ban", true, true); }},
-		{"Player Commands", "Kick", "kick", [](int s) { StartPunishFlow(s, "kick", "Kick", false, true); }},
-		{"Player Commands", "Slay", "slay", [](int s) { StartTargetOnlyFlow(s, "slay", "Slay", true, false, 0, true); }},
-		{"Player Commands", "Gag / Mute", "gag", [](int s) { StartCommsFlow(s, true); }},
-		{"Player Commands", "Who", "who", [](int s) { StartTargetOnlyFlow(s, "who", "Who", false, false, 0, true); }},
-		{"Player Commands", "Give Weapon", "give", [](int s) { StartGiveFlow(s, true); }},
-		{"Player Commands", "Strip Weapons", "strip", [](int s) { StartTargetOnlyFlow(s, "strip", "Strip", true, false, 0, true); }},
-		{"Player Commands", "Ban History", "listbans", [](int s) { StartTargetOnlyFlow(s, "listbans", "List Bans", false, false, 0, true); }},
-		{"Player Commands", "Comm History", "listcomms", [](int s) { StartTargetOnlyFlow(s, "listcomms", "List Comms", false, false, 0, true); }},
-		{"Player Commands", "Ban Disconnected", "addban", [](int s) { StartOfflineBanFlow(s, true); }},
-		{"Server Commands", "Change Map", "map", [](int s) { StartMapFlow(s, true); }},
-		{"Server Commands", "Reload Admins", "reloadadmins",
-		 [](int s) { g_CS2ACommandSystem.DispatchConsoleCommand("reloadadmins", mmu::Args(), s); }},
-		{"Server Commands", "Execute Config", "execcfg", [](int s) { StartExecCfgFlow(s, true); }},
-	};
-
-	void StartAdminMenu(int slot)
-	{
-		std::vector<AdminMenuItem> items;
-		for (int i = 0; i < static_cast<int>(sizeof(kAdminMenu) / sizeof(kAdminMenu[0])); i++)
-		{
-			const AdminMenuEntry &entry = kAdminMenu[i];
-			// Offline bans can be switched off server-wide.
-			if (!g_CS2ACommandSystem.CanRun(slot, entry.command) || (!strcmp(entry.command, "addban") && !g_CS2AConfig.general.addban))
-			{
-				continue;
-			}
-			AdminMenuItem item;
-			item.text = CS2A_Translate(slot, entry.label);
-			item.info = std::to_string(i);
-			item.section = CS2A_Translate(slot, entry.section);
-			items.push_back(std::move(item));
-		}
-		if (items.empty())
-		{
-			CS2A_ReplyToCommandT(slot, "You do not have permission to use this command.\n");
-			return;
-		}
-		AdminMenuBridge::Options options;
-		options.rebuild = &StartAdminMenu;
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Admin Menu").c_str(), items,
-			[](int s, int, const std::string &info) { kAdminMenu[atoi(info.c_str())].open(s); }, options);
-	}
-
-	// True when slot is a real player and the menu plugin can render a picker.
-	bool MenuPickerAvailable(int slot)
-	{
-		return mmu::ValidSlot(slot) && g_AdminMenus.Available();
-	}
-
 	// !mute, !gag and !silence. `type` holds the COMM_MUTE/COMM_GAG bits to place.
 	void RunBlockCommand(int slot, const mmu::Args &args, int type, const char *cmd, const char *verb, const char *defaultReason)
 	{
@@ -1563,45 +521,19 @@ namespace
 			return;
 		}
 
-		DiscordTarget discordTarget = CaptureDiscordTarget(slot, target);
+		CS2ADiscord::Subject discordTarget = CS2ADiscord::Capture(slot, target);
+		int applied = g_CS2ACommManager.BlockPlayer(target, type, time, reason.c_str(), slot);
 		if (time < 0)
 		{
-			int applied = 0;
-			if (type == COMM_MUTE)
-			{
-				applied = g_CS2ACommManager.SessionMutePlayer(target, slot) ? COMM_MUTE : 0;
-			}
-			else if (type == COMM_GAG)
-			{
-				applied = g_CS2ACommManager.SessionGagPlayer(target, slot) ? COMM_GAG : 0;
-			}
-			else
-			{
-				applied = g_CS2ACommManager.SessionSilencePlayer(target, slot);
-			}
 			if (const char *action = CommActionName(applied, "Session Silence", "Session Mute", "Session Gag"))
 			{
-				NotifyDiscordOnPlayer(action, discordTarget, reason.c_str());
+				g_CS2ADiscord.NotifyOnPlayer(action, discordTarget, reason.c_str());
 			}
 			return;
 		}
-
-		int applied = 0;
-		if (type == COMM_MUTE)
-		{
-			applied = g_CS2ACommManager.MutePlayer(target, time, reason.c_str(), slot) ? COMM_MUTE : 0;
-		}
-		else if (type == COMM_GAG)
-		{
-			applied = g_CS2ACommManager.GagPlayer(target, time, reason.c_str(), slot) ? COMM_GAG : 0;
-		}
-		else
-		{
-			applied = g_CS2ACommManager.SilencePlayer(target, time, reason.c_str(), slot);
-		}
 		if (const char *action = CommActionName(applied, "Silence", "Mute", "Gag"))
 		{
-			NotifyDiscordOnPlayer(action, discordTarget, reason.c_str(), time);
+			g_CS2ADiscord.NotifyOnPlayer(action, discordTarget, reason.c_str(), time);
 		}
 	}
 
@@ -1625,27 +557,15 @@ namespace
 			return;
 		}
 
-		DiscordTarget discordTarget = CaptureDiscordTarget(slot, target);
-		int lifted = 0;
-		if (type == COMM_MUTE)
-		{
-			lifted = g_CS2ACommManager.UnmutePlayer(target, slot) ? COMM_MUTE : 0;
-		}
-		else if (type == COMM_GAG)
-		{
-			lifted = g_CS2ACommManager.UngagPlayer(target, slot) ? COMM_GAG : 0;
-		}
-		else
-		{
-			lifted = g_CS2ACommManager.UnsilencePlayer(target, slot);
-		}
+		CS2ADiscord::Subject discordTarget = CS2ADiscord::Capture(slot, target);
+		int lifted = g_CS2ACommManager.UnblockPlayer(target, type, slot);
 		const char *action = CommActionName(lifted, "Unsilence", "Unmute", "Ungag");
 		if (!action)
 		{
 			CS2A_ReplyToCommandT(slot, notBlocked, discordTarget.name.c_str());
 			return;
 		}
-		NotifyDiscordOnPlayer(action, discordTarget);
+		g_CS2ADiscord.NotifyOnPlayer(action, discordTarget);
 	}
 } // namespace
 
@@ -1708,10 +628,10 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						DiscordTarget discordTarget = CaptureDiscordTarget(slot, target);
+						CS2ADiscord::Subject discordTarget = CS2ADiscord::Capture(slot, target);
 						if (g_CS2ABanManager.BanPlayer(target, time, reason.c_str(), slot))
 						{
-							NotifyDiscordOnPlayer("Ban", discordTarget, reason.c_str(), time);
+							g_CS2ADiscord.NotifyOnPlayer("Ban", discordTarget, reason.c_str(), time);
 						}
 					});
 
@@ -1725,8 +645,9 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						std::string authid;
-						if (!args.Has("steamid") || !ParseSteamIDArg(*args.Get("steamid"), authid))
+						// The unban query matches on the suffix, and a LIKE wildcard would match every row.
+						std::string authid = args.Has("steamid") ? NormalizeAuthId(*args.Get("steamid")) : "";
+						if (authid.empty())
 						{
 							g_CS2ACommandSystem.ReplyUsage(slot, "unban");
 							return;
@@ -1738,74 +659,68 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						NotifyDiscordOnText(slot, "Unban", authid.c_str());
+						g_CS2ADiscord.NotifyOnText(slot, "Unban", authid.c_str());
 					});
 
 	// !addban <steamid> time=<time> [reason=] - offline ban by SteamID
-	RegisterCommand("addban", "basebans", ADMFLAG_BAN, {{{"steamid"}, {"time"}, {"reason"}}, "steamid"},
-					"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n",
-					[](int slot, const mmu::Args &args, bool silent)
-					{
-						if (!g_CS2AConfig.general.addban)
-						{
-							CS2A_ReplyToCommandT(slot, "This command is disabled on this server. Use the web panel instead.\n");
-							return;
-						}
+	RegisterCommand(
+		"addban", "basebans", ADMFLAG_BAN, {{{"steamid"}, {"time"}, {"reason"}}, "steamid"},
+		"Usage: !addban <steamid> time=<time> [reason=<text>] (time: minutes, or 1h/2d/1w/1m)\n",
+		[](int slot, const mmu::Args &args, bool silent)
+		{
+			if (!g_CS2AConfig.general.addban)
+			{
+				CS2A_ReplyToCommandT(slot, "This command is disabled on this server. Use the web panel instead.\n");
+				return;
+			}
 
-						if (args.Empty() && MenuPickerAvailable(slot))
-						{
-							StartOfflineBanFlow(slot);
-							return;
-						}
+			if (args.Empty() && MenuPickerAvailable(slot))
+			{
+				StartOfflineBanFlow(slot);
+				return;
+			}
 
-						std::string authid;
-						if (!args.Has("steamid") || !args.Has("time") || !ParseSteamIDArg(*args.Get("steamid"), authid))
-						{
-							g_CS2ACommandSystem.ReplyUsage(slot, "addban");
-							return;
-						}
+			std::string authid = args.Has("steamid") ? NormalizeAuthId(*args.Get("steamid")) : "";
+			if (authid.empty() || !args.Has("time"))
+			{
+				g_CS2ACommandSystem.ReplyUsage(slot, "addban");
+				return;
+			}
 
-						int time = 0;
-						if (!ParseDurationArg(slot, *args.Get("time"), time))
-						{
-							return;
-						}
+			int time = 0;
+			if (!ParseDurationArg(slot, *args.Get("time"), time))
+			{
+				return;
+			}
 
-						// An offline target still has an admin record to respect, so check whichever of the two we can see.
-						int online = g_CS2APlayerManager.FindSlotBySteamID64(ParseSteamID64(authid));
-						if (online >= 0)
-						{
-							if (!CheckImmunity(slot, online))
-							{
-								return;
-							}
-						}
-						else
-						{
-							AdminEntry target;
-							if (g_CS2AAdminManager.LookupAdmin(authid.c_str(), target) && !CheckImmunityAgainst(slot, target.immunity))
-							{
-								return;
-							}
-						}
+			std::string reason = args.GetOr("reason", "Banned");
 
-						std::string reason = args.GetOr("reason", "Banned");
+			// Online: the full ban path, kick and announcement included.
+			int online = g_CS2APlayerManager.FindSlotBySteamID64(ParseSteamID64(authid));
+			if (online >= 0)
+			{
+				g_CS2ACommandSystem.DispatchConsoleCommand(
+					"ban",
+					mmu::Args().Set("player", "$" + std::to_string(ParseSteamID64(authid))).Set("time", *args.Get("time")).Set("reason", reason),
+					slot);
+				return;
+			}
 
-						if (!g_CS2ABanManager.AddBan(authid.c_str(), time, reason.c_str(), slot))
-						{
-							CS2A_ReplyToCommandT(slot, "Database not available.\n");
-							return;
-						}
+			// An offline target still has an admin record to respect.
+			AdminEntry target;
+			if (g_CS2AAdminManager.LookupAdmin(authid.c_str(), target) && !CheckImmunityAgainst(slot, target.immunity))
+			{
+				return;
+			}
 
-						NotifyDiscordOnText(slot, "AddBan", authid.c_str(), reason.c_str(), time);
+			if (!g_CS2ABanManager.AddBan(authid.c_str(), time, reason.c_str(), slot))
+			{
+				CS2A_ReplyToCommandT(slot, "Could not add the ban.\n");
+				return;
+			}
 
-						// The ban row alone would not touch them until they reconnect.
-						if (online >= 0)
-						{
-							CS2ABanManager::PrintBanNotice(online, reason.c_str());
-							g_pEngine->DisconnectClient(CPlayerSlot(online), NETWORK_DISCONNECT_KICKED_CONVICTEDACCOUNT);
-						}
-					});
+			g_CS2ADiscord.NotifyOnText(slot, "AddBan", authid.c_str(), reason.c_str(), time);
+		});
 
 	// !mute <target> [time=] [reason=]
 	RegisterCommand("mute", "basecomm", ADMFLAG_CHAT, kBlockKeys,
@@ -1882,11 +797,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 
 						if (!g_CS2ABanManager.BanIP(ip, time, reason.c_str(), slot))
 						{
-							CS2A_ReplyToCommandT(slot, "Database not available.\n");
+							CS2A_ReplyToCommandT(slot, "Could not add the ban.\n");
 							return;
 						}
 
-						NotifyDiscordOnText(slot, "BanIP", ip, reason.c_str(), time);
+						g_CS2ADiscord.NotifyOnText(slot, "BanIP", ip, reason.c_str(), time);
 					});
 
 	// !comms [target] - check comm status
@@ -1946,7 +861,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						std::string authid;
 						if (ResolveHistoryTarget(slot, *args.Get("player"), authid))
 						{
-							g_CS2ABanManager.ListComms(slot, authid.c_str());
+							g_CS2ACommManager.ListComms(slot, authid.c_str());
 						}
 					});
 
@@ -2014,16 +929,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						std::string reason = *args.Get("reason");
 
 						// Menu presets are exempt, most are shorter.
-						const std::vector<std::string> presets = SplitCsv(g_CS2AConfig.menu.reasons);
-						const bool preset = std::find(presets.begin(), presets.end(), reason) != presets.end();
-						if (!preset && (int)reason.size() < g_CS2AConfig.report.minLength)
+						if (!IsReasonPreset(reason) && (int)reason.size() < g_CS2AConfig.report.minLength)
 						{
 							CS2A_ReplyToCommandT(slot, "Report reason must be at least %d characters.\n", g_CS2AConfig.report.minLength);
 							return;
 						}
-
-						// Cap reason length to prevent buffer overflow in query
-						CS2A_TruncateUtf8(reason, 512);
 
 						g_CS2AForwards.FireOnReportPlayer(slot, target, reason.c_str());
 
@@ -2044,14 +954,13 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							std::string escReason = g_CS2ADatabase.Escape(reason.c_str());
 
 							long long now = (long long)std::time(nullptr);
-							char query[4096];
-							snprintf(query, sizeof(query),
-									 "INSERT INTO %s_submissions (submitted, ModID, SteamId, name, email, reason, ip, subname, sip, server) "
-									 "VALUES (%lld, 0, '%s', '%s', '', '%s', '%s', '%s', '%s', %d)",
-									 g_CS2AConfig.database.prefix.c_str(), now, escTargetAuth.c_str(), escTargetName.c_str(), escReason.c_str(),
-									 escSubmitterIP.c_str(), escSubmitter.c_str(), escTargetIP.c_str(), g_CS2ABanManager.GetServerID());
+							std::string query =
+								str::Format("INSERT INTO %s_submissions (submitted, ModID, SteamId, name, email, reason, ip, subname, sip, server) "
+											"VALUES (%lld, 0, '%s', '%s', '', '%s', '%s', '%s', '%s', %d)",
+											g_CS2AConfig.database.prefix.c_str(), now, escTargetAuth.c_str(), escTargetName.c_str(),
+											escReason.c_str(), escSubmitterIP.c_str(), escSubmitter.c_str(), escTargetIP.c_str(), CS2A_RowServerId());
 
-							g_CS2ADatabase.Query(query, [](ISQLQuery *) {});
+							g_CS2ADatabase.Query(query.c_str(), [](ISQLQuery *) {});
 						}
 
 						CS2A_ChatToAdminsT("%s reported %s: %s\n", reporter->name.c_str(), targetPlayer->name.c_str(), reason.c_str());
@@ -2060,7 +969,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						g_CS2ADiscord.NotifyReport(reporter->name.c_str(), targetPlayer->name.c_str(), reason.c_str(), reporter->steamid64,
 												   targetPlayer->steamid64);
 
-						CS2A_LogAction(slot, (std::string("Reported ") + targetPlayer->name + ": " + reason).c_str());
+						CS2A_LogAction(slot, (std::string("Reported ") + targetPlayer->name + ": " + reason).c_str(), "Player Report");
 					});
 
 	// !kick <target> [reason=]
@@ -2095,27 +1004,12 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						PlayerInfo *targetPlayer = g_CS2APlayerManager.Get(target);
-						if (!targetPlayer || !targetPlayer->connected)
-						{
-							return;
-						}
-
 						std::string reason = args.GetOr("reason", "Kicked by admin");
-
-						if (g_CS2AForwards.FireOnKickPlayer(target, slot, reason.c_str()))
+						CS2ADiscord::Subject discordTarget = CS2ADiscord::Capture(slot, target);
+						if (g_CS2ABanManager.KickPlayer(target, slot, reason.c_str()))
 						{
-							return;
+							g_CS2ADiscord.NotifyOnPlayer("Kick", discordTarget, reason.c_str());
 						}
-
-						DiscordTarget discordTarget = CaptureDiscordTarget(slot, target);
-						CS2A_ChatToAllT("%s kicked %s. Reason: %s\n", discordTarget.adminName.c_str(), targetPlayer->name.c_str(), reason.c_str());
-						NotifyDiscordOnPlayer("Kick", discordTarget, reason.c_str());
-
-						CS2A_LogAction(slot, (std::string("Kicked ") + targetPlayer->name + ": " + reason).c_str());
-
-						CS2A_PrintToClientT(target, "[ADMIN] You have been kicked. Reason: %s\n", reason.c_str());
-						g_pEngine->DisconnectClient(CPlayerSlot(target), NETWORK_DISCONNECT_KICKED);
 					});
 
 	// !slay <target>
@@ -2138,7 +1032,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						int slayed = ForEachTarget(slot, *args.Get("player"), targets,
 												   [slot](int targetSlot)
 												   {
-													   if (g_CS2AForwards.FireOnSlayPlayer(targetSlot, slot))
+													   if (!AlivePawn(targetSlot) || g_CS2AForwards.FireOnSlayPlayer(targetSlot, slot))
 													   {
 														   return false;
 													   }
@@ -2158,13 +1052,19 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							{
 								CS2A_ChatToAllT("%s slayed %d players.\n", adminName.c_str(), slayed);
 								CS2A_LogAction(slot, (std::string("Slayed ") + std::to_string(slayed) + " players").c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Slay", (std::to_string(slayed) + " players").c_str());
 							}
 							else
 							{
 								std::string targetName = PlayerName(targets.slots[0]);
 								CS2A_ChatToAllT("%s slayed %s.\n", adminName.c_str(), targetName.c_str());
 								CS2A_LogAction(slot, (std::string("Slayed ") + targetName).c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Slay", targetName.c_str());
 							}
+						}
+						else if (slayed == 0)
+						{
+							CS2A_ReplyToCommandT(slot, "No valid alive targets found.\n");
 						}
 					});
 
@@ -2224,6 +1124,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						g_pEngine->ServerCommand(("exec " + file + "\n").c_str());
 						CS2A_ReplyToCommandT(slot, "Executed config %s.\n", file.c_str());
 						CS2A_LogAction(slot, ("Executed config " + file).c_str());
+						g_CS2ADiscord.NotifyOnText(slot, "Exec Config", file.c_str());
 					});
 
 	// !who [target] - List online admins, or one player's admin info
@@ -2345,8 +1246,8 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							{
 								CS2A_ReplyToCommandT(slot, "  %s\n", tag->id.c_str());
 							}
-							CS2A_ReplyToCommandT(slot, "Use %stag <name>, or %stag none to hide it.\n", g_CS2AConfig.general.commandPrefix.c_str(),
-												 g_CS2AConfig.general.commandPrefix.c_str());
+							CS2A_ReplyToCommandT(slot, "Use %stag <name>, or %stag none to hide it.\n", CommandPrefix().c_str(),
+												 CommandPrefix().c_str());
 							return;
 						}
 
@@ -2408,7 +1309,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							const DisconnectedPlayer &dc = disconnected[i];
 
 							std::string authid = SteamID64ToAuthId(dc.steamid64);
-							std::string timeAgo = FormatAgo(slot, curtime > 0.0 && dc.disconnectTime > 0.0 ? curtime - dc.disconnectTime : 0.0);
+							std::string timeAgo = CS2A_FormatAgo(slot, curtime > 0.0 && dc.disconnectTime > 0.0 ? curtime - dc.disconnectTime : 0.0);
 
 							CS2A_ReplyToCommandT(slot, "  %s (%s) [%s] - %s\n", dc.name.c_str(), authid.c_str(), dc.ip.c_str(), timeAgo.c_str());
 						}
@@ -2462,11 +1363,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						CS2A_ReplyToCommandT(slot, "Commands (page %d/%d):\n", page, totalPages);
 						for (int i = startIdx; i < endIdx; i++)
 						{
-							CS2A_ReplyToCommandT(slot, "  %s%s\n", g_CS2AConfig.general.commandPrefix.c_str(), cmds[i].c_str());
+							CS2A_ReplyToCommandT(slot, "  %s%s\n", CommandPrefix().c_str(), cmds[i].c_str());
 						}
 						if (page < totalPages)
 						{
-							CS2A_ReplyToCommandT(slot, "Use !adminhelp %d for next page.\n", page + 1);
+							CS2A_ReplyToCommandT(slot, "Use %sadminhelp %d for next page.\n", CommandPrefix().c_str(), page + 1);
 						}
 					});
 
@@ -2502,7 +1403,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						CS2A_ReplyToCommandT(slot, "Commands matching '%s':\n", text.c_str());
 						for (const auto &cmd : matches)
 						{
-							CS2A_ReplyToCommandT(slot, "  %s%s\n", g_CS2AConfig.general.commandPrefix.c_str(), cmd.c_str());
+							CS2A_ReplyToCommandT(slot, "  %s%s\n", CommandPrefix().c_str(), cmd.c_str());
 						}
 					});
 
@@ -2528,69 +1429,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						// Tokenize and dispatch synchronously so we can capture the command's
-						// console output via a temporary logging listener and reply with it.
-						CCommand cc;
-						bool dispatched = false;
-						bool cvarHandled = false;
-						CCaptureLoggingListener listener;
-
-						// Plugin unloads take the queued fallback below.
-						if (cc.Tokenize(cmd.c_str()) && cc.ArgC() > 0 && !RconUnloadsPlugins(cc))
-						{
-							const char *name = cc.Arg(0);
-							ConCommandRef cmdRef(name);
-							if (cmdRef.IsValidRef() && g_pICvar)
-							{
-								CCommandContext ctx(CT_NO_TARGET, CPlayerSlot(-1));
-								LoggingSystem_RegisterLoggingListener(&listener);
-								g_pICvar->DispatchConCommand(cmdRef, ctx, cc);
-								LoggingSystem_UnregisterLoggingListener(&listener);
-								dispatched = true;
-							}
-							else
-							{
-								// Not a ConCommand; try ConVar (e.g. "tv_record_immediate" prints
-								// value, "mp_friendlyfire 1" sets value).
-								ConVarRefAbstract cvar(name);
-								if (cvar.IsConVarDataValid())
-								{
-									if (cc.ArgC() >= 2)
-									{
-										LoggingSystem_RegisterLoggingListener(&listener);
-										cvar.SetString(cc.Arg(1));
-										LoggingSystem_UnregisterLoggingListener(&listener);
-									}
-									CUtlString cur = cvar.GetString();
-									CS2A_PrintToClientT(slot, "%s = %s\n", cvar.GetName(), cur.Get());
-									if (!listener.Buffer().empty())
-									{
-										ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
-									}
-									cvarHandled = true;
-								}
-							}
-						}
-
-						if (dispatched)
-						{
-							CS2A_ReplyToCommandT(slot, "Executed: %s, check console for output.\n", cmd.c_str());
-							ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
-						}
-						else if (!cvarHandled)
-						{
-							// Fallback: queue via engine. Output cannot be captured because the command is executed at the next frame boundary.
-							std::string queued = cmd + "\n";
-							g_pEngine->ServerCommand(queued.c_str());
-							CS2A_ReplyToCommandT(slot, "Queued: %s\n", cmd.c_str());
-						}
-
-						const bool secret = RconTextIsSecret(cmd);
-						const std::string logged = secret ? cmd.substr(0, cmd.find_first_of(" \t;\"")) + " [redacted]" : cmd;
+						std::string logged;
+						std::string output;
+						CS2A_RunRcon(slot, cmd, logged, output);
 						CS2A_LogAction(slot, (std::string("RCON: ") + logged).c_str());
-
-						const char *discordOutput = dispatched && !secret && !listener.Buffer().empty() ? listener.Buffer().c_str() : nullptr;
-						NotifyDiscordOnText(slot, "RCON", logged.c_str(), nullptr, -1, discordOutput);
+						g_CS2ADiscord.NotifyOnText(slot, "RCON", logged.c_str(), nullptr, -1, output.empty() ? nullptr : output.c_str());
 					});
 
 	// !pm <target> message=<message> - Private message a player
@@ -2664,18 +1507,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						}
 
 						std::string error;
-						std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
-
-						if (g_CS2AForwards.FireOnMapChange(map.c_str(), slot))
+						MapEntry target;
+						std::vector<MapEntry> matches;
+						if (!g_CS2AMapManager.ResolveMap(slot, map, target, error, &matches))
 						{
-							return;
-						}
-
-						if (!g_CS2AMapManager.ChangeMap(slot, map, error))
-						{
-							std::vector<const MapEntry *> matches;
-							std::string ambiguous;
-							if (MenuPickerAvailable(slot) && !g_CS2AMapManager.FindMap(slot, map.c_str(), ambiguous, &matches) && matches.size() > 1)
+							if (MenuPickerAvailable(slot) && matches.size() > 1)
 							{
 								ShowMapMatches(slot, std::move(matches));
 								return;
@@ -2683,6 +1519,19 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							CS2A_ReplyToCommandT(slot, "%s\n", error.c_str());
 							return;
 						}
+
+						if (g_CS2AForwards.FireOnMapChange(target.mapName.empty() ? target.workshopId.c_str() : target.mapName.c_str(), slot))
+						{
+							return;
+						}
+
+						if (!g_CS2AMapManager.ChangeMap(slot, target, error))
+						{
+							CS2A_ReplyToCommandT(slot, "%s\n", error.c_str());
+							return;
+						}
+						map = target.Label().empty() ? target.workshopId : target.Label();
+						std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
 
 						// A workshop map still to be looked up and downloaded announces itself, and can still be turned down.
 						const bool pending = g_CS2AMapManager.IsChangePending();
@@ -2693,7 +1542,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							CS2A_ChatToAllT("%s changed map to %s.\n", adminName.c_str(), map.c_str());
 						}
 						CS2A_LogAction(slot, (std::string(pending ? "Requested map change to " : "Changed map to ") + map).c_str());
-						NotifyDiscordOnText(slot, pending ? "Map Change Requested" : "Map Change", map.c_str());
+						g_CS2ADiscord.NotifyOnText(slot, pending ? "Map Change Requested" : "Map Change", map.c_str());
 					});
 
 	// !maps [page] - List available maps from maplist
@@ -2708,7 +1557,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							return;
 						}
 
-						const std::vector<const MapEntry *> maps = g_CS2AMapManager.GetSortedMaps();
+						const std::vector<MapEntry> maps = g_CS2AMapManager.GetSortedMaps();
 						if (maps.empty())
 						{
 							CS2A_ReplyToCommandT(slot, g_CS2AMapManager.NoMapsPhrase());
@@ -2724,18 +1573,18 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						CS2A_ReplyToCommandT(slot, "Maps (page %d/%d):\n", page, totalPages);
 						for (int i = startIdx; i < endIdx; i++)
 						{
-							if (maps[i]->isWorkshop)
+							if (maps[i].isWorkshop)
 							{
-								CS2A_ReplyToCommandT(slot, "  %s [ws:%s]\n", maps[i]->displayName.c_str(), maps[i]->workshopId.c_str());
+								CS2A_ReplyToCommandT(slot, "  %s [ws:%s]\n", maps[i].Label().c_str(), maps[i].workshopId.c_str());
 							}
 							else
 							{
-								CS2A_ReplyToCommandT(slot, "  %s\n", maps[i]->mapName.c_str());
+								CS2A_ReplyToCommandT(slot, "  %s\n", maps[i].Label().c_str());
 							}
 						}
 						if (page < totalPages)
 						{
-							CS2A_ReplyToCommandT(slot, "Use !maps %d for next page.\n", page + 1);
+							CS2A_ReplyToCommandT(slot, "Use %smaps %d for next page.\n", CommandPrefix().c_str(), page + 1);
 						}
 					});
 
@@ -2759,14 +1608,11 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						{
 							cmd += " " + SanitizeForServerCommand(value);
 						}
-						cmd += "\n";
-
-						g_pEngine->ServerCommand(cmd.c_str());
-
-						std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
+						g_pEngine->ServerCommand((cmd + "\n").c_str());
 
 						CS2A_ReplyToCommandT(slot, "Fired: %s %s%s\n", entity.c_str(), input.c_str(), value.empty() ? "" : (" " + value).c_str());
 						CS2A_LogAction(slot, (std::string("EntFire: ") + cmd).c_str());
+						g_CS2ADiscord.NotifyOnText(slot, "EntFire", cmd.c_str());
 					});
 
 	// !give <target> weapon=<weapon> - Give a weapon to a player
@@ -2794,13 +1640,9 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 
 						// Only classnames from the picker table, so a typo or a non-item entity never reaches GiveNamedItem.
 						bool known = false;
-						for (const WeaponEntry &w : kWeapons)
+						for (int i = 0; i < kWeaponCount && !known; i++)
 						{
-							if (weapon == w.classname)
-							{
-								known = true;
-								break;
-							}
+							known = weapon == kWeapons[i].classname;
 						}
 						if (!known)
 						{
@@ -2853,12 +1695,14 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							{
 								CS2A_ChatToAllT("%s gave %s to %d players.\n", adminName.c_str(), weapon.c_str(), given);
 								CS2A_LogAction(slot, (std::string("Gave ") + weapon + " to " + std::to_string(given) + " players").c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Give", (std::to_string(given) + " players").c_str(), weapon.c_str());
 							}
 							else
 							{
 								std::string targetName = PlayerName(targets.slots[0]);
 								CS2A_ChatToAllT("%s gave %s to %s.\n", adminName.c_str(), weapon.c_str(), targetName.c_str());
 								CS2A_LogAction(slot, (std::string("Gave ") + weapon + " to " + targetName).c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Give", targetName.c_str(), weapon.c_str());
 							}
 						}
 						else
@@ -2907,12 +1751,14 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 							{
 								CS2A_ChatToAllT("%s stripped weapons from %d players.\n", adminName.c_str(), stripped);
 								CS2A_LogAction(slot, (std::string("Stripped weapons from ") + std::to_string(stripped) + " players").c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Strip", (std::to_string(stripped) + " players").c_str());
 							}
 							else
 							{
 								std::string targetName = PlayerName(targets.slots[0]);
 								CS2A_ChatToAllT("%s stripped weapons from %s.\n", adminName.c_str(), targetName.c_str());
 								CS2A_LogAction(slot, (std::string("Stripped weapons from ") + targetName).c_str());
+								g_CS2ADiscord.NotifyOnText(slot, "Strip", targetName.c_str());
 							}
 						}
 						else

@@ -7,11 +7,7 @@
 #include "src/player/player_manager.h"
 #include "src/ban/ban_manager.h"
 #include "src/comm/comm_manager.h"
-#include "src/admin/admin_manager.h"
-#include "src/command/map_manager.h"
-#include "src/compat/foreign_plugins.h"
-#include "src/lang/translations.h"
-#include "src/tags/tag_manager.h"
+#include "src/command/command_system.h"
 #include "src/utils/print_utils.h"
 #include "src/cs2admin.h"
 
@@ -21,29 +17,13 @@
 
 CON_COMMAND_F(mm_admin_reload, "Reload CS2Admin config and admins", FCVAR_NONE)
 {
-	g_ThisPlugin.ReloadConfig();
-
-	CS2A_LoadTranslations();
-	g_CS2AMapManager.LoadMapList();
-	g_CS2AMapManager.ReloadRtvMaps();
-
-	// Reload admins (flat file + database)
-	g_CS2AAdminManager.ReloadAdmins();
-
-	// Tags first, then clan tags: a reload can drop a tag someone was wearing,
-	// and UpdateAllClanTags is what walks that back off the scoreboard.
-	g_CS2ATagManager.LoadTags();
-	g_CS2AForeignPlugins.Refresh();
-	g_CS2ATagManager.UpdateAllClanTags();
-
-	CS2A_RecheckConnectedPlayers();
+	g_ThisPlugin.ReloadAll(true);
 }
 
+// SourceMod's name for mm_reloadadmins.
 CON_COMMAND_F(mm_rehash, "Rebuild admin cache from database and flat files", FCVAR_NONE)
 {
-	MMU_LOG_INFO("Rehashing admin cache...\n");
-	g_CS2AAdminManager.ReloadAdmins();
-	MMU_LOG_INFO("Admin cache rebuilt.\n");
+	g_CS2ACommandSystem.DispatchConsoleCommand("reloadadmins", mmu::Args(), -1);
 }
 
 CON_COMMAND_F(mm_admin_version, "Display CS2Admin version", FCVAR_NONE)
@@ -94,41 +74,9 @@ CON_COMMAND_F(sc_fw_block, "Web panel: mute/gag/silence a player (RCON)", FCVAR_
 		return;
 	}
 
-	bool mute = type == COMM_MUTE || type == 3;
-	bool gag = type == COMM_GAG || type == 3;
-
-	if (seconds < 0)
-	{
-		if (type == 3)
-		{
-			g_CS2ACommManager.SessionSilencePlayer(targetSlot, -1);
-		}
-		else if (mute)
-		{
-			g_CS2ACommManager.SessionMutePlayer(targetSlot, -1);
-		}
-		else
-		{
-			g_CS2ACommManager.SessionGagPlayer(targetSlot, -1);
-		}
-	}
-	else
-	{
-		// Rounded up, so a sub-minute block does not become 0 (permanent).
-		int minutes = (seconds + 59) / 60;
-		if (type == 3)
-		{
-			g_CS2ACommManager.SilencePlayer(targetSlot, minutes, "Blocked from web panel", -1, false);
-		}
-		else if (mute)
-		{
-			g_CS2ACommManager.MutePlayer(targetSlot, minutes, "Blocked from web panel", -1, false);
-		}
-		else
-		{
-			g_CS2ACommManager.GagPlayer(targetSlot, minutes, "Blocked from web panel", -1, false);
-		}
-	}
+	// Rounded up, so a sub-minute block does not become 0 (permanent).
+	int minutes = seconds < 0 ? -1 : (seconds + 59) / 60;
+	g_CS2ACommManager.BlockPlayer(targetSlot, type, minutes, "Blocked from web panel", -1, false);
 
 	MMU_LOG_INFO("sc_fw_block: Applied type=%d to %s for %d sec.\n", type, steamid.c_str(), seconds);
 }
@@ -148,7 +96,7 @@ CON_COMMAND_F(sc_fw_ungag, "Web panel: ungag a player (RCON)", FCVAR_NONE)
 		MMU_LOG_INFO("sc_fw_ungag: Player %s not on this server.\n", raw[0].c_str());
 		return;
 	}
-	g_CS2ACommManager.UngagPlayer(targetSlot, -1, false);
+	g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_GAG, -1, false);
 	MMU_LOG_INFO("sc_fw_ungag: Ungagged %s.\n", raw[0].c_str());
 }
 
@@ -167,6 +115,6 @@ CON_COMMAND_F(sc_fw_unmute, "Web panel: unmute a player (RCON)", FCVAR_NONE)
 		MMU_LOG_INFO("sc_fw_unmute: Player %s not on this server.\n", raw[0].c_str());
 		return;
 	}
-	g_CS2ACommManager.UnmutePlayer(targetSlot, -1, false);
+	g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_MUTE, -1, false);
 	MMU_LOG_INFO("sc_fw_unmute: Unmuted %s.\n", raw[0].c_str());
 }

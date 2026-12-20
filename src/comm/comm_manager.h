@@ -2,7 +2,6 @@
 #define _INCLUDE_CS2A_COMM_MANAGER_H_
 
 #include "src/common.h"
-#include "src/player/player_manager.h"
 
 #include <string>
 #include <functional>
@@ -14,9 +13,11 @@ enum CommPunishType
 	COMM_NONE = 0,
 	COMM_MUTE = 1, // Voice mute
 	COMM_GAG = 2,  // Chat gag
+	COMM_SILENCE = COMM_MUTE | COMM_GAG,
 };
 
 class ISQLQuery;
+struct PlayerInfo;
 
 class CS2ACommManager
 {
@@ -25,34 +26,13 @@ public:
 	// Called after player is connected and DB is available.
 	void VerifyComms(int slot, uint64_t steamid64);
 
+	// minutes 0 is permanent, -1 a session block (no DB record, ends on disconnect).
 	// persist false skips the DB write, for web panel commands whose row already exists.
+	// Returns the COMM_MUTE/COMM_GAG bits that applied, since a forward can block either half.
+	int BlockPlayer(int targetSlot, int types, int minutes, const char *reason, int adminSlot, bool persist = true);
 
-	// Mute a player (voice). False when the target is gone or a forward blocked it.
-	bool MutePlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist = true);
-
-	// Gag a player (chat). False when the target is gone or a forward blocked it.
-	bool GagPlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist = true);
-
-	// Silence a player (both mute + gag). Returns the COMM_MUTE/COMM_GAG bits that actually applied, since a forward can block either half.
-	int SilencePlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist = true);
-
-	// Remove mute. False when the player wasn't muted, in which case nothing is announced.
-	bool UnmutePlayer(int targetSlot, int adminSlot, bool persist = true);
-
-	// Remove gag. False when the player wasn't gagged, in which case nothing is announced.
-	bool UngagPlayer(int targetSlot, int adminSlot, bool persist = true);
-
-	// Remove silence (both). Returns the COMM_MUTE/COMM_GAG bits that were actually lifted.
-	int UnsilencePlayer(int targetSlot, int adminSlot);
-
-	// Session-only mute (no DB record, clears on disconnect). The forward gets time -1.
-	bool SessionMutePlayer(int targetSlot, int adminSlot);
-
-	// Session-only gag (no DB record, clears on disconnect). The forward gets time -1.
-	bool SessionGagPlayer(int targetSlot, int adminSlot);
-
-	// Both, behind OnSilencePlayer. Returns the bits that applied.
-	int SessionSilencePlayer(int targetSlot, int adminSlot);
+	// Returns the bits that were lifted.
+	int UnblockPlayer(int targetSlot, int types, int adminSlot, bool persist = true);
 
 	// Rebuilds a pending block from its queue note, null for other notes.
 	std::function<void()> RestorePending(const std::string &note);
@@ -67,23 +47,14 @@ public:
 	// Check and auto-expire timed comm blocks. Called periodically from GameFrame.
 	void CheckExpiredComms();
 
-	// Clear session blocks on disconnect
-	void OnClientDisconnect(int slot);
-
 	// Print comm status for a player (used by !comms command)
 	void PrintCommsStatus(int targetSlot, int callerSlot);
 
-	// Check if a player is currently gagged (used to block chat messages).
+	// Display comm history for a player ingame (!listcomms)
+	void ListComms(int callerSlot, const char *authid);
+
 	bool IsGagged(int slot);
-
-	// Check if a player is currently muted.
 	bool IsMuted(int slot);
-
-	// Bumped whenever an admin applies or lifts a block, so an older VerifyComms answer can be dropped.
-	uint32_t Generation(int slot) const
-	{
-		return (mmu::ValidSlot(slot)) ? m_commGeneration[slot] : 0;
-	}
 
 private:
 	void BumpGeneration(int slot)
@@ -94,17 +65,16 @@ private:
 		}
 	}
 
-	// Apply or lift without announcing, so silence can announce once for both halves. Apply returns false when a forward blocked it.
-	bool ApplyMute(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist);
-	bool ApplyGag(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist);
-	bool LiftMute(int targetSlot, int adminSlot, bool persist);
-	bool LiftGag(int targetSlot, int adminSlot, bool persist);
-	void AnnounceBlock(int targetSlot, int adminSlot, int timeMinutes, const char *reason, const char *permanentPhrase, const char *timedPhrase,
-					   const char *allPhrase, const char *allPermanentPhrase);
-	void AnnounceLift(int targetSlot, int adminSlot, const char *selfPhrase, const char *allPhrase);
+	// Apply or lift one block without announcing. Apply returns false when a forward blocked it.
+	bool Apply(int targetSlot, int type, int minutes, const char *reason, int adminSlot, bool persist);
+	bool Lift(int targetSlot, int type, int adminSlot, bool persist);
 
 	void InsertComm(const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot, int type);
 	void RemoveComm(const char *authid, int adminSlot, int type);
+
+	// A block from a comms row or a pending write. remaining is in seconds, 0 for permanent.
+	static void ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaining, const char *reason, int issuerImmunity,
+								 uint64_t issuerSteamid64);
 
 	// A block the database has not confirmed writing, like PendingBan.
 	struct PendingComm
@@ -126,6 +96,7 @@ private:
 	std::vector<PendingComm> m_pendingComms;
 	uint64_t m_nextPendingId = 1;
 
+	// Bumped whenever an admin applies or lifts a block, so an older VerifyComms answer can be dropped.
 	uint32_t m_commGeneration[MAXPLAYERS + 1] = {};
 };
 

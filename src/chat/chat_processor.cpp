@@ -8,6 +8,7 @@
 #include "src/compat/foreign_plugins.h"
 #include "src/config/config.h"
 #include "src/player/player_manager.h"
+#include "src/lang/translations.h"
 #include "src/tags/tag_manager.h"
 #include "src/utils/print_utils.h"
 
@@ -97,16 +98,16 @@ namespace
 	}
 
 	// The palette color standing in for a team, straight from config.
-	std::string TeamColor(int team)
+	const std::string &TeamColor(int team)
 	{
 		switch (team)
 		{
 			case CS_TEAM_CT:
-				return mmu::ResolveColorTags(g_CS2AConfig.tags.teamColorCT);
+				return g_CS2AConfig.tags.teamColorCT;
 			case CS_TEAM_T:
-				return mmu::ResolveColorTags(g_CS2AConfig.tags.teamColorT);
+				return g_CS2AConfig.tags.teamColorT;
 			default:
-				return mmu::ResolveColorTags(g_CS2AConfig.tags.teamColorSpec);
+				return g_CS2AConfig.tags.teamColorSpec;
 		}
 	}
 
@@ -271,21 +272,22 @@ std::string CS2AChatProcessor::ComposeLine(int slot, const char *message, bool t
 	}
 
 	const TagDef *tag = g_CS2AConfig.tags.chatTags ? g_CS2ATagManager.Resolve(slot) : nullptr;
-	const std::string teamColor = TeamColor(team);
+	const std::string &teamColor = TeamColor(team);
 
 	std::string body = message ? message : "";
 	RestoreTypedQuotes(body);
 
-	// Colors are resolved on the format itself first. The tag's own colors were resolved at load.
+	// The format's colors and the tag's were resolved at load.
 	const std::vector<FormatToken> tokens = {
 		{"tag", tag ? tag->chatTag : ""},
 		{"namecolor", (tag && !tag->nameColor.empty()) ? tag->nameColor : teamColor},
 		{"msgcolor", (tag && !tag->msgColor.empty()) ? tag->msgColor : CHAT_COLOR_DEFAULT},
 		{"teamcolor", teamColor},
-		{"teamname", TeamName(team)},
+		// The server's language, the line is composed once for every recipient.
+		{"teamname", CS2A_Translate(-1, TeamName(team))},
 		{"name", player ? StripControlChars(player->name) : ""},
 		{"msg", StripControlChars(body)},
 	};
 
-	return ExpandTokens(mmu::ResolveColorTags(*format), tokens);
+	return ExpandTokens(*format, tokens);
 }

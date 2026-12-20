@@ -8,7 +8,7 @@
 #include <cstdint>
 #include "src/common.h"
 
-class ISQLResult;
+class ISQLQuery;
 
 // Admin flag bits, mirrors SourceMod's admin flag letters a-z
 enum AdminFlag : uint32_t
@@ -140,6 +140,11 @@ public:
 	// Check if a connected player has a specific admin flag.
 	bool PlayerHasFlag(int slot, uint32_t flag);
 
+	// The console and root may target anyone, immunity 0 is open to all, otherwise strictly higher.
+	bool CanTarget(int callerSlot, int targetImmunity);
+	// Acting on yourself passes too.
+	bool CanTargetSlot(int callerSlot, int targetSlot);
+
 	// Check if a player can use a specific command, considering:
 	// 1. Global overrides (sb_overrides), redefine required flags
 	// 2. Group overrides (sb_srvgroups_overrides), per-group allow/deny
@@ -152,12 +157,6 @@ public:
 	// Get the admin entry for a connected player (merged), or nullptr.
 	const AdminEntry *GetPlayerAdmin(int slot);
 
-	// Get a group by name
-	const AdminGroup *GetGroup(const char *name) const;
-
-	// Clear all loaded admin data
-	void Clear();
-
 private:
 	// Each stage drops out without calling onComplete when `generation` is stale,
 	// so an abandoned chain cannot write into the staging set a newer reload is filling.
@@ -166,13 +165,15 @@ private:
 	void LoadGlobalOverrides(uint32_t generation, std::function<void()> onComplete);
 	void LoadAdminsFromDB(uint32_t generation, std::function<void()> onComplete);
 	// Shared by the stages. `readRows` walks the result set and onComplete follows it, or a failed query.
-	void RunLoadQuery(uint32_t generation, const char *query, const char *what, std::function<void(ISQLResult *)> readRows,
+	void RunLoadQuery(uint32_t generation, const char *query, const char *what, std::function<void(ISQLQuery *)> readRows,
 					  std::function<void()> onComplete);
 	// "cmd:<name>" or "grp:<name>" for a DB override row, empty for an unknown type.
 	static std::string OverrideKeyForType(const char *type, const char *name);
 
 	// Merge the flat files into the staging set, then swap it into the live set.
 	void CommitLoadedData();
+	void ApplyLoadedData();
+	void RestoreLastDbData();
 
 	// Release the reload lock and run a request that arrived mid-reload.
 	void FinishReload();
@@ -224,7 +225,7 @@ private:
 
 	// What each slot gave to !adminpass.
 	std::string m_playerPassword[MAXPLAYERS + 1];
-	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared on each admin reload.
+	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared by a right one.
 	std::unordered_map<uint64_t, int> m_passwordFailures;
 	static constexpr int MAX_PASSWORD_TRIES = 5;
 

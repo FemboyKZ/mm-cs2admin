@@ -5,8 +5,8 @@
 
 #include "interfaces/sql_mm/sql_mm.h"
 
-#include <cstdarg>
 #include <cstdio>
+#include <vector>
 
 CS2ADatabase g_CS2ADatabase;
 
@@ -26,6 +26,7 @@ bool CS2ADatabase::Init()
 	return true;
 }
 
+// From the live config, so a reconnect picks up a changed host or password.
 void CS2ADatabase::Connect(std::function<void(bool)> callback)
 {
 	m_conn.Connect(BuildParams(), std::move(callback));
@@ -36,54 +37,9 @@ void CS2ADatabase::Shutdown()
 	m_conn.Shutdown();
 }
 
-void CS2ADatabase::Reconnect(std::function<void(bool)> callback)
-{
-	if (!m_conn.IsInitialized())
-	{
-		if (callback)
-		{
-			callback(false);
-		}
-		return;
-	}
-
-	if (m_conn.IsConnected())
-	{
-		if (callback)
-		{
-			callback(true);
-		}
-		return;
-	}
-
-	// A connect is already in flight, let it finish rather than starting a second one.
-	if (m_conn.IsConnecting())
-	{
-		if (callback)
-		{
-			callback(false);
-		}
-		return;
-	}
-
-	// Rebuild params from the live config in case it changed since the last connect.
-	m_conn.Connect(BuildParams(), std::move(callback));
-}
-
 void CS2ADatabase::Query(const char *query, std::function<void(ISQLQuery *)> callback)
 {
 	m_conn.Query(query, std::move(callback));
-}
-
-void CS2ADatabase::QueryFmt(std::function<void(ISQLQuery *)> callback, const char *fmt, ...)
-{
-	char buffer[4096];
-	va_list args;
-	va_start(args, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, args);
-	va_end(args);
-
-	m_conn.Query(buffer, std::move(callback));
 }
 
 std::string CS2ADatabase::Escape(const char *str)
@@ -116,415 +72,149 @@ std::string CS2ADatabase::Escape(const char *str)
 
 void CS2ADatabase::CreateSchema()
 {
-	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-	char query[4096];
+	static const char *const kSQLite[] = {
+		"CREATE TABLE IF NOT EXISTS {p}_bans (bid INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT DEFAULT NULL, authid TEXT NOT NULL DEFAULT '', name "
+		"TEXT NOT NULL DEFAULT 'unnamed', created INTEGER NOT NULL DEFAULT 0, ends INTEGER NOT NULL DEFAULT 0, length INTEGER NOT NULL DEFAULT 0, "
+		"reason TEXT NOT NULL, aid INTEGER NOT NULL DEFAULT 0, adminIp TEXT NOT NULL DEFAULT '', sid INTEGER NOT NULL DEFAULT 0, country TEXT "
+		"DEFAULT NULL, RemovedBy INTEGER DEFAULT NULL, RemoveType TEXT DEFAULT NULL, RemovedOn INTEGER DEFAULT NULL, type INTEGER NOT NULL DEFAULT "
+		"0, ureason TEXT DEFAULT NULL)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_bans_sid ON {p}_bans (sid)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_bans_type_authid ON {p}_bans (type, authid)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_bans_type_ip ON {p}_bans (type, ip)",
+		"CREATE TABLE IF NOT EXISTS {p}_comms (bid INTEGER PRIMARY KEY AUTOINCREMENT, authid TEXT NOT NULL, name TEXT NOT NULL DEFAULT 'unnamed', "
+		"created INTEGER NOT NULL DEFAULT 0, ends INTEGER NOT NULL DEFAULT 0, length INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, aid INTEGER "
+		"NOT NULL DEFAULT 0, adminIp TEXT NOT NULL DEFAULT '', sid INTEGER NOT NULL DEFAULT 0, RemovedBy INTEGER DEFAULT NULL, RemoveType TEXT "
+		"DEFAULT NULL, RemovedOn INTEGER DEFAULT NULL, type INTEGER NOT NULL DEFAULT 0, ureason TEXT DEFAULT NULL)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_sid ON {p}_comms (sid)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_type ON {p}_comms (type)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_authid ON {p}_comms (authid)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_created ON {p}_comms (created)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_RemoveType ON {p}_comms (RemoveType)",
+		"CREATE INDEX IF NOT EXISTS idx_{p}_comms_aid ON {p}_comms (aid)",
+		"CREATE TABLE IF NOT EXISTS {p}_admins (aid INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL, authid TEXT NOT NULL DEFAULT '', password "
+		"TEXT NOT NULL, gid INTEGER NOT NULL, email TEXT NOT NULL, validate TEXT DEFAULT NULL, extraflags INTEGER NOT NULL DEFAULT 0, immunity "
+		"INTEGER NOT NULL DEFAULT 0, srv_group TEXT DEFAULT NULL, srv_flags TEXT DEFAULT NULL, srv_password TEXT DEFAULT NULL, lastvisit INTEGER "
+		"DEFAULT NULL)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_{p}_admins_user ON {p}_admins (user)",
+		"CREATE TABLE IF NOT EXISTS {p}_srvgroups (id INTEGER PRIMARY KEY AUTOINCREMENT, flags TEXT NOT NULL DEFAULT '', immunity INTEGER NOT NULL "
+		"DEFAULT 0, name TEXT NOT NULL DEFAULT '', groups_immune TEXT NOT NULL DEFAULT '')",
+		"CREATE TABLE IF NOT EXISTS {p}_srvgroups_overrides (id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL, type TEXT NOT NULL "
+		"DEFAULT 'command', name TEXT NOT NULL DEFAULT '', access TEXT NOT NULL DEFAULT 'allow')",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_{p}_sgo_gtn ON {p}_srvgroups_overrides (group_id, type, name)",
+		"CREATE TABLE IF NOT EXISTS {p}_overrides (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL DEFAULT 'command', name TEXT NOT NULL "
+		"DEFAULT '', flags TEXT NOT NULL DEFAULT '')",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_{p}_overrides_tn ON {p}_overrides (type, name)",
+		"CREATE TABLE IF NOT EXISTS {p}_admins_servers_groups (admin_id INTEGER NOT NULL DEFAULT 0, group_id INTEGER NOT NULL DEFAULT 0, "
+		"srv_group_id INTEGER NOT NULL DEFAULT 0, server_id INTEGER NOT NULL DEFAULT 0)",
+		"CREATE TABLE IF NOT EXISTS {p}_servers (sid INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT "
+		"0, rcon TEXT NOT NULL DEFAULT '', modid INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_{p}_servers_ip_port ON {p}_servers (ip, port)",
+		"CREATE TABLE IF NOT EXISTS {p}_servers_groups (server_id INTEGER NOT NULL DEFAULT 0, group_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY "
+		"(server_id, group_id))",
+		"CREATE TABLE IF NOT EXISTS {p}_log (lid INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL DEFAULT 'm', title TEXT NOT NULL DEFAULT '', "
+		"message TEXT NOT NULL DEFAULT '', function TEXT NOT NULL DEFAULT '', query TEXT NOT NULL DEFAULT '', aid INTEGER NOT NULL DEFAULT 0, host "
+		"TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL DEFAULT 0)",
+		"CREATE TABLE IF NOT EXISTS {p}_submissions (subid INTEGER PRIMARY KEY AUTOINCREMENT, submitted INTEGER NOT NULL DEFAULT 0, ModID INTEGER "
+		"NOT NULL DEFAULT 0, SteamId TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, "
+		"ip TEXT NOT NULL DEFAULT '', subname TEXT DEFAULT NULL, sip TEXT DEFAULT NULL, archiv INTEGER DEFAULT 0, archivedby INTEGER DEFAULT NULL, "
+		"server INTEGER DEFAULT NULL)",
+	};
+	// The exact SBPP schema.
+	static const char *const kMySQL[] = {
+		"CREATE TABLE IF NOT EXISTS `{p}_bans` (`bid` int(6) NOT NULL auto_increment, `ip` varchar(32) default NULL, `authid` varchar(64) NOT NULL "
+		"default '', `name` varchar(128) NOT NULL default 'unnamed', `created` int(11) NOT NULL default '0', `ends` int(11) NOT NULL default '0', "
+		"`length` int(10) NOT NULL default '0', `reason` text NOT NULL, `aid` int(6) NOT NULL default '0', `adminIp` varchar(128) NOT NULL default "
+		"'', `sid` int(6) NOT NULL default '0', `country` varchar(4) default NULL, `RemovedBy` int(8) NULL, `RemoveType` VARCHAR(3) NULL, "
+		"`RemovedOn` int(10) NULL, `type` TINYINT NOT NULL DEFAULT '0', `ureason` text, PRIMARY KEY (`bid`), KEY `sid` (`sid`), KEY `type_authid` "
+		"(`type`,`authid`), KEY `type_ip` (`type`,`ip`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_comms` (`bid` int(6) NOT NULL AUTO_INCREMENT, `authid` varchar(64) NOT NULL, `name` varchar(128) NOT NULL "
+		"DEFAULT 'unnamed', `created` int(11) NOT NULL DEFAULT '0', `ends` int(11) NOT NULL DEFAULT '0', `length` int(10) NOT NULL DEFAULT '0', "
+		"`reason` text NOT NULL, `aid` int(6) NOT NULL DEFAULT '0', `adminIp` varchar(128) NOT NULL DEFAULT '', `sid` int(6) NOT NULL DEFAULT '0', "
+		"`RemovedBy` int(8) DEFAULT NULL, `RemoveType` varchar(3) DEFAULT NULL, `RemovedOn` int(11) DEFAULT NULL, `type` tinyint(4) NOT NULL DEFAULT "
+		"'0', `ureason` text, PRIMARY KEY (`bid`), KEY `sid` (`sid`), KEY `type` (`type`), KEY `RemoveType` (`RemoveType`), KEY `authid` (`authid`), "
+		"KEY `created` (`created`), KEY `aid` (`aid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_admins` (`aid` int(6) NOT NULL auto_increment, `user` varchar(64) NOT NULL, `authid` varchar(64) NOT NULL "
+		"default '', `password` varchar(128) NOT NULL, `gid` int(6) NOT NULL, `email` varchar(128) NOT NULL, `validate` varchar(128) NULL default "
+		"NULL, `extraflags` int(10) NOT NULL, `immunity` int(10) NOT NULL default '0', `srv_group` varchar(128) default NULL, `srv_flags` "
+		"varchar(64) default NULL, `srv_password` varchar(128) default NULL, `lastvisit` int(11) NULL, PRIMARY KEY (`aid`), UNIQUE KEY `user` "
+		"(`user`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_srvgroups` (`id` int(10) unsigned NOT NULL auto_increment, `flags` varchar(30) NOT NULL, `immunity` int(10) "
+		"unsigned NOT NULL, `name` varchar(120) NOT NULL, `groups_immune` varchar(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT "
+		"CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_srvgroups_overrides` (`id` int(11) NOT NULL AUTO_INCREMENT, `group_id` smallint(5) unsigned NOT NULL, "
+		"`type` enum('command','group') NOT NULL, `name` varchar(32) NOT NULL, `access` enum('allow','deny') NOT NULL, PRIMARY KEY (`id`), UNIQUE "
+		"KEY `group_id` (`group_id`,`type`,`name`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_overrides` (`id` int(11) NOT NULL AUTO_INCREMENT, `type` enum('command','group') NOT NULL, `name` "
+		"varchar(32) NOT NULL, `flags` varchar(30) NOT NULL, PRIMARY KEY (`id`), UNIQUE KEY `type` (`type`,`name`)) ENGINE=InnoDB DEFAULT "
+		"CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_admins_servers_groups` (`admin_id` int(10) NOT NULL, `group_id` int(10) NOT NULL, `srv_group_id` int(10) "
+		"NOT NULL, `server_id` int(10) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_servers` (`sid` int(6) NOT NULL auto_increment, `ip` varchar(64) NOT NULL, `port` int(5) NOT NULL, `rcon` "
+		"varchar(64) NOT NULL, `modid` int(10) NOT NULL, `enabled` TINYINT NOT NULL DEFAULT '1', PRIMARY KEY (`sid`), UNIQUE KEY `ip` (`ip`,`port`)) "
+		"ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_servers_groups` (`server_id` int(10) NOT NULL, `group_id` int(10) NOT NULL, PRIMARY KEY "
+		"(`server_id`,`group_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_log` (`lid` int(11) NOT NULL auto_increment, `type` enum('m','w','e') NOT NULL, `title` varchar(512) NOT "
+		"NULL, `message` text NOT NULL, `function` text NOT NULL, `query` text NOT NULL, `aid` int(11) NOT NULL, `host` text NOT NULL, `created` "
+		"int(11) NOT NULL, PRIMARY KEY (`lid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_submissions` (`subid` int(6) NOT NULL auto_increment, `submitted` int(11) NOT NULL, `ModID` int(6) NOT "
+		"NULL, `SteamId` varchar(64) NOT NULL default 'unnamed', `name` varchar(128) NOT NULL, `email` varchar(128) NOT NULL, `reason` text NOT "
+		"NULL, `ip` varchar(64) NOT NULL, `subname` varchar(128) default NULL, `sip` varchar(64) default NULL, `archiv` tinyint(1) default '0', "
+		"`archivedby` INT(11) NULL, `server` tinyint(3) default NULL, PRIMARY KEY (`subid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+	};
 
-	if (IsSQLite())
+	std::vector<std::string> statements;
+	for (const char *sql : IsSQLite() ? std::vector<const char *>(std::begin(kSQLite), std::end(kSQLite))
+									  : std::vector<const char *>(std::begin(kMySQL), std::end(kMySQL)))
 	{
-		// schema (standalone mode)
-		// Mirrors the SBPP schema with SQLite-compatible types
+		std::string statement = sql;
+		for (size_t pos; (pos = statement.find("{p}")) != std::string::npos;)
+		{
+			statement.replace(pos, 3, g_CS2AConfig.database.prefix);
+		}
+		statements.push_back(std::move(statement));
+	}
 
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_bans ("
-				 "bid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "ip TEXT DEFAULT NULL, "
-				 "authid TEXT NOT NULL DEFAULT '', "
-				 "name TEXT NOT NULL DEFAULT 'unnamed', "
-				 "created INTEGER NOT NULL DEFAULT 0, "
-				 "ends INTEGER NOT NULL DEFAULT 0, "
-				 "length INTEGER NOT NULL DEFAULT 0, "
-				 "reason TEXT NOT NULL, "
-				 "aid INTEGER NOT NULL DEFAULT 0, "
-				 "adminIp TEXT NOT NULL DEFAULT '', "
-				 "sid INTEGER NOT NULL DEFAULT 0, "
-				 "country TEXT DEFAULT NULL, "
-				 "RemovedBy INTEGER DEFAULT NULL, "
-				 "RemoveType TEXT DEFAULT NULL, "
-				 "RemovedOn INTEGER DEFAULT NULL, "
-				 "type INTEGER NOT NULL DEFAULT 0, "
-				 "ureason TEXT DEFAULT NULL"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_bans_sid ON %s_bans (sid)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_bans_type_authid ON %s_bans (type, authid)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_bans_type_ip ON %s_bans (type, ip)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_comms ("
-				 "bid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "authid TEXT NOT NULL, "
-				 "name TEXT NOT NULL DEFAULT 'unnamed', "
-				 "created INTEGER NOT NULL DEFAULT 0, "
-				 "ends INTEGER NOT NULL DEFAULT 0, "
-				 "length INTEGER NOT NULL DEFAULT 0, "
-				 "reason TEXT NOT NULL, "
-				 "aid INTEGER NOT NULL DEFAULT 0, "
-				 "adminIp TEXT NOT NULL DEFAULT '', "
-				 "sid INTEGER NOT NULL DEFAULT 0, "
-				 "RemovedBy INTEGER DEFAULT NULL, "
-				 "RemoveType TEXT DEFAULT NULL, "
-				 "RemovedOn INTEGER DEFAULT NULL, "
-				 "type INTEGER NOT NULL DEFAULT 0, "
-				 "ureason TEXT DEFAULT NULL"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_sid ON %s_comms (sid)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_type ON %s_comms (type)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_authid ON %s_comms (authid)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_created ON %s_comms (created)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_RemoveType ON %s_comms (RemoveType)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-		snprintf(query, sizeof(query), "CREATE INDEX IF NOT EXISTS idx_%s_comms_aid ON %s_comms (aid)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_admins ("
-				 "aid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "user TEXT NOT NULL, "
-				 "authid TEXT NOT NULL DEFAULT '', "
-				 "password TEXT NOT NULL, "
-				 "gid INTEGER NOT NULL, "
-				 "email TEXT NOT NULL, "
-				 "validate TEXT DEFAULT NULL, "
-				 "extraflags INTEGER NOT NULL DEFAULT 0, "
-				 "immunity INTEGER NOT NULL DEFAULT 0, "
-				 "srv_group TEXT DEFAULT NULL, "
-				 "srv_flags TEXT DEFAULT NULL, "
-				 "srv_password TEXT DEFAULT NULL, "
-				 "lastvisit INTEGER DEFAULT NULL"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE UNIQUE INDEX IF NOT EXISTS idx_%s_admins_user ON %s_admins (user)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_srvgroups ("
-				 "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "flags TEXT NOT NULL DEFAULT '', "
-				 "immunity INTEGER NOT NULL DEFAULT 0, "
-				 "name TEXT NOT NULL DEFAULT '', "
-				 "groups_immune TEXT NOT NULL DEFAULT ''"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_srvgroups_overrides ("
-				 "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "group_id INTEGER NOT NULL, "
-				 "type TEXT NOT NULL DEFAULT 'command', "
-				 "name TEXT NOT NULL DEFAULT '', "
-				 "access TEXT NOT NULL DEFAULT 'allow'"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE UNIQUE INDEX IF NOT EXISTS idx_%s_sgo_gtn ON %s_srvgroups_overrides (group_id, type, name)", prefix,
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_overrides ("
-				 "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "type TEXT NOT NULL DEFAULT 'command', "
-				 "name TEXT NOT NULL DEFAULT '', "
-				 "flags TEXT NOT NULL DEFAULT ''"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE UNIQUE INDEX IF NOT EXISTS idx_%s_overrides_tn ON %s_overrides (type, name)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_admins_servers_groups ("
-				 "admin_id INTEGER NOT NULL DEFAULT 0, "
-				 "group_id INTEGER NOT NULL DEFAULT 0, "
-				 "srv_group_id INTEGER NOT NULL DEFAULT 0, "
-				 "server_id INTEGER NOT NULL DEFAULT 0"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_servers ("
-				 "sid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "ip TEXT NOT NULL DEFAULT '', "
-				 "port INTEGER NOT NULL DEFAULT 0, "
-				 "rcon TEXT NOT NULL DEFAULT '', "
-				 "modid INTEGER NOT NULL DEFAULT 0, "
-				 "enabled INTEGER NOT NULL DEFAULT 1"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query), "CREATE UNIQUE INDEX IF NOT EXISTS idx_%s_servers_ip_port ON %s_servers (ip, port)", prefix, prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_servers_groups ("
-				 "server_id INTEGER NOT NULL DEFAULT 0, "
-				 "group_id INTEGER NOT NULL DEFAULT 0, "
-				 "PRIMARY KEY (server_id, group_id)"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_log ("
-				 "lid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "type TEXT NOT NULL DEFAULT 'm', "
-				 "title TEXT NOT NULL DEFAULT '', "
-				 "message TEXT NOT NULL DEFAULT '', "
-				 "function TEXT NOT NULL DEFAULT '', "
-				 "query TEXT NOT NULL DEFAULT '', "
-				 "aid INTEGER NOT NULL DEFAULT 0, "
-				 "host TEXT NOT NULL DEFAULT '', "
-				 "created INTEGER NOT NULL DEFAULT 0"
-				 ")",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS %s_submissions ("
-				 "subid INTEGER PRIMARY KEY AUTOINCREMENT, "
-				 "submitted INTEGER NOT NULL DEFAULT 0, "
-				 "ModID INTEGER NOT NULL DEFAULT 0, "
-				 "SteamId TEXT NOT NULL DEFAULT '', "
-				 "name TEXT NOT NULL DEFAULT '', "
-				 "email TEXT NOT NULL DEFAULT '', "
-				 "reason TEXT NOT NULL, "
-				 "ip TEXT NOT NULL DEFAULT '', "
-				 "subname TEXT DEFAULT NULL, "
-				 "sip TEXT DEFAULT NULL, "
-				 "archiv INTEGER DEFAULT 0, "
-				 "archivedby INTEGER DEFAULT NULL, "
-				 "server INTEGER DEFAULT NULL"
-				 ")",
-				 prefix);
+	for (size_t i = 0; i < statements.size(); i++)
+	{
+		if (i + 1 < statements.size())
+		{
+			Query(statements[i].c_str(), [](ISQLQuery *) {});
+			continue;
+		}
 		// Logged from the last statement's callback, which only fires once the query actually round-trips.
-		Query(query,
+		Query(statements[i].c_str(),
 			  [](ISQLQuery *q)
 			  {
 				  if (q)
 				  {
-					  MMU_LOG_INFO("SQLite schema created/verified.\n");
+					  MMU_LOG_INFO("Database schema created/verified.\n");
 				  }
 				  else
 				  {
-					  MMU_LOG_WARN("SQLite schema creation failed, tables may be missing.\n");
+					  MMU_LOG_WARN("Database schema creation failed, tables may be missing.\n");
 				  }
 			  });
 	}
-	else
+}
+
+bool CS2A_GetServerAddress(std::string &ip, int &port)
+{
+	ConVarRefAbstract hostip("hostip");
+	ConVarRefAbstract hostport("hostport");
+	if (!hostip.IsValidRef() || !hostport.IsValidRef())
 	{
-		// MySQL schema (exact SBPP schema)
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_bans` ("
-				 "`bid` int(6) NOT NULL auto_increment, "
-				 "`ip` varchar(32) default NULL, "
-				 "`authid` varchar(64) NOT NULL default '', "
-				 "`name` varchar(128) NOT NULL default 'unnamed', "
-				 "`created` int(11) NOT NULL default '0', "
-				 "`ends` int(11) NOT NULL default '0', "
-				 "`length` int(10) NOT NULL default '0', "
-				 "`reason` text NOT NULL, "
-				 "`aid` int(6) NOT NULL default '0', "
-				 "`adminIp` varchar(128) NOT NULL default '', "
-				 "`sid` int(6) NOT NULL default '0', "
-				 "`country` varchar(4) default NULL, "
-				 "`RemovedBy` int(8) NULL, "
-				 "`RemoveType` VARCHAR(3) NULL, "
-				 "`RemovedOn` int(10) NULL, "
-				 "`type` TINYINT NOT NULL DEFAULT '0', "
-				 "`ureason` text, "
-				 "PRIMARY KEY (`bid`), "
-				 "KEY `sid` (`sid`), "
-				 "KEY `type_authid` (`type`,`authid`), "
-				 "KEY `type_ip` (`type`,`ip`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_comms` ("
-				 "`bid` int(6) NOT NULL AUTO_INCREMENT, "
-				 "`authid` varchar(64) NOT NULL, "
-				 "`name` varchar(128) NOT NULL DEFAULT 'unnamed', "
-				 "`created` int(11) NOT NULL DEFAULT '0', "
-				 "`ends` int(11) NOT NULL DEFAULT '0', "
-				 "`length` int(10) NOT NULL DEFAULT '0', "
-				 "`reason` text NOT NULL, "
-				 "`aid` int(6) NOT NULL DEFAULT '0', "
-				 "`adminIp` varchar(128) NOT NULL DEFAULT '', "
-				 "`sid` int(6) NOT NULL DEFAULT '0', "
-				 "`RemovedBy` int(8) DEFAULT NULL, "
-				 "`RemoveType` varchar(3) DEFAULT NULL, "
-				 "`RemovedOn` int(11) DEFAULT NULL, "
-				 "`type` tinyint(4) NOT NULL DEFAULT '0', "
-				 "`ureason` text, "
-				 "PRIMARY KEY (`bid`), "
-				 "KEY `sid` (`sid`), "
-				 "KEY `type` (`type`), "
-				 "KEY `RemoveType` (`RemoveType`), "
-				 "KEY `authid` (`authid`), "
-				 "KEY `created` (`created`), "
-				 "KEY `aid` (`aid`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_admins` ("
-				 "`aid` int(6) NOT NULL auto_increment, "
-				 "`user` varchar(64) NOT NULL, "
-				 "`authid` varchar(64) NOT NULL default '', "
-				 "`password` varchar(128) NOT NULL, "
-				 "`gid` int(6) NOT NULL, "
-				 "`email` varchar(128) NOT NULL, "
-				 "`validate` varchar(128) NULL default NULL, "
-				 "`extraflags` int(10) NOT NULL, "
-				 "`immunity` int(10) NOT NULL default '0', "
-				 "`srv_group` varchar(128) default NULL, "
-				 "`srv_flags` varchar(64) default NULL, "
-				 "`srv_password` varchar(128) default NULL, "
-				 "`lastvisit` int(11) NULL, "
-				 "PRIMARY KEY (`aid`), "
-				 "UNIQUE KEY `user` (`user`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_srvgroups` ("
-				 "`id` int(10) unsigned NOT NULL auto_increment, "
-				 "`flags` varchar(30) NOT NULL, "
-				 "`immunity` int(10) unsigned NOT NULL, "
-				 "`name` varchar(120) NOT NULL, "
-				 "`groups_immune` varchar(255) NOT NULL, "
-				 "PRIMARY KEY (`id`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_srvgroups_overrides` ("
-				 "`id` int(11) NOT NULL AUTO_INCREMENT, "
-				 "`group_id` smallint(5) unsigned NOT NULL, "
-				 "`type` enum('command','group') NOT NULL, "
-				 "`name` varchar(32) NOT NULL, "
-				 "`access` enum('allow','deny') NOT NULL, "
-				 "PRIMARY KEY (`id`), "
-				 "UNIQUE KEY `group_id` (`group_id`,`type`,`name`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_overrides` ("
-				 "`id` int(11) NOT NULL AUTO_INCREMENT, "
-				 "`type` enum('command','group') NOT NULL, "
-				 "`name` varchar(32) NOT NULL, "
-				 "`flags` varchar(30) NOT NULL, "
-				 "PRIMARY KEY (`id`), "
-				 "UNIQUE KEY `type` (`type`,`name`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_admins_servers_groups` ("
-				 "`admin_id` int(10) NOT NULL, "
-				 "`group_id` int(10) NOT NULL, "
-				 "`srv_group_id` int(10) NOT NULL, "
-				 "`server_id` int(10) NOT NULL"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_servers` ("
-				 "`sid` int(6) NOT NULL auto_increment, "
-				 "`ip` varchar(64) NOT NULL, "
-				 "`port` int(5) NOT NULL, "
-				 "`rcon` varchar(64) NOT NULL, "
-				 "`modid` int(10) NOT NULL, "
-				 "`enabled` TINYINT NOT NULL DEFAULT '1', "
-				 "PRIMARY KEY (`sid`), "
-				 "UNIQUE KEY `ip` (`ip`,`port`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_servers_groups` ("
-				 "`server_id` int(10) NOT NULL, "
-				 "`group_id` int(10) NOT NULL, "
-				 "PRIMARY KEY (`server_id`,`group_id`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_log` ("
-				 "`lid` int(11) NOT NULL auto_increment, "
-				 "`type` enum('m','w','e') NOT NULL, "
-				 "`title` varchar(512) NOT NULL, "
-				 "`message` text NOT NULL, "
-				 "`function` text NOT NULL, "
-				 "`query` text NOT NULL, "
-				 "`aid` int(11) NOT NULL, "
-				 "`host` text NOT NULL, "
-				 "`created` int(11) NOT NULL, "
-				 "PRIMARY KEY (`lid`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		Query(query, [](ISQLQuery *) {});
-
-		snprintf(query, sizeof(query),
-				 "CREATE TABLE IF NOT EXISTS `%s_submissions` ("
-				 "`subid` int(6) NOT NULL auto_increment, "
-				 "`submitted` int(11) NOT NULL, "
-				 "`ModID` int(6) NOT NULL, "
-				 "`SteamId` varchar(64) NOT NULL default 'unnamed', "
-				 "`name` varchar(128) NOT NULL, "
-				 "`email` varchar(128) NOT NULL, "
-				 "`reason` text NOT NULL, "
-				 "`ip` varchar(64) NOT NULL, "
-				 "`subname` varchar(128) default NULL, "
-				 "`sip` varchar(64) default NULL, "
-				 "`archiv` tinyint(1) default '0', "
-				 "`archivedby` INT(11) NULL, "
-				 "`server` tinyint(3) default NULL, "
-				 "PRIMARY KEY (`subid`)"
-				 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-				 prefix);
-		// Logged from the last statement's callback, which only fires once the query actually round-trips.
-		Query(query,
-			  [](ISQLQuery *q)
-			  {
-				  if (q)
-				  {
-					  MMU_LOG_INFO("MySQL schema created/verified.\n");
-				  }
-				  else
-				  {
-					  MMU_LOG_WARN("MySQL schema creation failed, tables may be missing.\n");
-				  }
-			  });
+		return false;
 	}
+	const int addr = hostip.GetInt();
+	char buffer[32];
+	snprintf(buffer, sizeof(buffer), "%d.%d.%d.%d", (addr >> 24) & 0xFF, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF);
+	ip = buffer;
+	port = hostport.GetInt();
+	return true;
+}
+
+int CS2A_RowServerId()
+{
+	return g_CS2AConfig.general.serverId != -1 ? g_CS2AConfig.general.serverId : 0;
 }

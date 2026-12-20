@@ -10,30 +10,39 @@
 #include <string>
 #include <vector>
 
+class ICS2RTV;
+
 struct MapEntry
 {
 	std::string displayName; // What the user sees (e.g. "de_dust2" or "surf_nyx (Tier 1, Linear)")
 	std::string mapName;     // Actual map name for ChangeLevel (e.g. "de_dust2", "surf_nyx")
 	std::string workshopId;  // Workshop ID if any (empty for stock maps)
-	bool isWorkshop;
+	bool isWorkshop = false;
+
+	const std::string &Label() const
+	{
+		return displayName.empty() ? mapName : displayName;
+	}
 };
 
 class CS2AMapManager
 {
 public:
 	// Load maplist from cfg/maplist.txt
-	bool LoadMapList();
+	void LoadMapList();
 	void ReloadRtvMaps();
 
-	// Find a map by partial map or display name. Returns nullptr if not found or ambiguous, outMatches then gets the ambiguous ones.
-	const MapEntry *FindMap(int slot, const char *input, std::string &error, std::vector<const MapEntry *> *outMatches = nullptr) const;
+	// Find a map by partial map or display name. False if not found or ambiguous, outMatches then gets the ambiguous ones.
+	bool FindMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches = nullptr) const;
+
+	// What `input` names: a listed map, a workshop id or a map file on disk.
+	// error comes back in the language of `slot`, as it does from the lookups below.
+	bool ResolveMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches = nullptr) const;
 
 	// Execute the map change. Returns true on success.
 	// A workshop map that isn't on disk is downloaded first,
 	// so success here can mean the change was accepted rather than already issued.
-	// error comes back in the language of `slot`, as it does from the lookups below.
-	// On success `input` is set to the resolved map name.
-	bool ChangeMap(int slot, std::string &input, std::string &error);
+	bool ChangeMap(int slot, const MapEntry &map, std::string &error);
 
 	// Drives a deferred workshop change. Call once per frame.
 	void Tick();
@@ -60,26 +69,18 @@ public:
 	// Call from Unload, rtv must not keep a callback into this binary.
 	void ShutdownRtv();
 
-	// Get number of loaded maps.
-	int GetMapCount() const
-	{
-		return (int)Maps().size();
-	}
+	// The maps in menu order, see mmu::MapNameLess.
+	std::vector<MapEntry> GetSortedMaps() const;
 
-	const std::vector<MapEntry> &GetMaps() const
-	{
-		return Maps();
-	}
-
-	// GetMaps in menu order, see mmu::MapNameLess. The pointers go stale on the next lookup.
-	std::vector<const MapEntry *> GetSortedMaps() const;
-
-	// For an empty GetMaps, names the list's source.
+	// For an empty map list, names the list's source.
 	const char *NoMapsPhrase() const;
 
+	// mm-cs2rockthevote's interface. Not cached, rtv may unload.
+	static ICS2RTV *Rtv();
+
 private:
-	// rtv's list while it is loaded, cfg/maplist.txt otherwise. Copied anew each call.
-	const std::vector<MapEntry> &Maps() const;
+	// rtv's list while it is loaded, cfg/maplist.txt otherwise.
+	std::vector<MapEntry> Maps() const;
 
 	// Scan <gamedir>/maps for local map files populating m_localMaps.
 	// Used as a fallback when the maplist misses.
@@ -95,7 +96,6 @@ private:
 	bool BeginWorkshopChange(int slot, const std::string &workshopId, const std::string &label, std::string &error);
 
 	std::vector<MapEntry> m_maps;
-	mutable std::vector<MapEntry> m_rtvMaps;
 	std::vector<std::string> m_localMaps;
 
 	mmu::workshop::PendingDownload m_pending;

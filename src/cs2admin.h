@@ -15,7 +15,6 @@ public:
 public: // IMetamodListener
 	void OnLevelInit(char const *pMapName, char const *pMapEntities, char const *pOldLevel, char const *pLandmarkName, bool loadGame,
 					 bool background);
-	void OnLevelShutdown();
 	void *OnMetamodQuery(const char *iface, int *ret);
 	// Re-resolve optional sibling-plugin interfaces (mm-cs2menus) when plugins load/unload at runtime.
 	void OnPluginLoad(PluginId id);
@@ -26,8 +25,6 @@ public:
 
 public: // Hooks
 	KHook::Return<void> Hook_GameFrame(IServerGameDLL *, bool simulating, bool bFirstTick, bool bLastTick);
-	KHook::Return<bool> Hook_ClientConnect(IServerGameClients *, CPlayerSlot slot, const char *pszName, uint64 xuid, const char *pszNetworkID,
-										   bool unk1, CBufferString *pRejectReason);
 	KHook::Return<void> Hook_OnClientConnected(IServerGameClients *, CPlayerSlot slot, const char *pszName, uint64 xuid, const char *pszNetworkID,
 											   const char *pszAddress, bool bFakePlayer);
 	KHook::Return<void> Hook_ClientActive(IServerGameClients *, CPlayerSlot slot, bool bLoadGame, const char *pszName, uint64 xuid);
@@ -85,15 +82,15 @@ public:
 		return PLUGIN_LOGTAG;
 	}
 
-	// Called by mm_admin_reload. Restarts the DB when startup skipped it or reconnects gave up.
-	void ReloadConfig();
-	void OnConfigReloaded();
+	// byAdmin (mm_admin_reload) also reloads rtv's maps, re-checks everyone and resumes database reconnects that gave up.
+	void ReloadAll(bool byAdmin);
 
 private:
 	// allowAutoAdd inserts the row when none matches (AutoAddServer).
 	void LookupServerID(bool allowAutoAdd);
 	void AddServerRow(const std::string &ip, int port);
-	// A failed Init is retried by the next mm_admin_reload.
+	void ReloadConfig(bool byAdmin);
+	// A failed Init is retried by the next reload.
 	void StartDatabase();
 	// Shared by the first connect and every reconnect.
 	void OnDatabaseReady();
@@ -119,7 +116,6 @@ private:
 	KHook::Virtual<IServerGameClients, void, CPlayerSlot, char const *, ClientPutInServerType_t, uint64> m_ClientPutInServer;
 	KHook::Virtual<IServerGameClients, void, CPlayerSlot> m_ClientSettingsChanged;
 	KHook::Virtual<IServerGameClients, void, CPlayerSlot, const char *, uint64, const char *, const char *, bool> m_OnClientConnected;
-	KHook::Virtual<IServerGameClients, bool, CPlayerSlot, const char *, uint64, const char *, bool, CBufferString *> m_ClientConnect;
 	KHook::Virtual<ICvar, void, ConCommandRef, const CCommandContext &, const CCommand &> m_DispatchConCommand;
 	KHook::Virtual<IGameEventSystem, void, CSplitScreenSlot, bool, int, const uint64 *, NetMessageInfo_t *, const CNetMessage *, unsigned long,
 				   NetChannelBufType_t>

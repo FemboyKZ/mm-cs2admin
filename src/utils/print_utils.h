@@ -4,20 +4,11 @@
 // Helper: send a console message to a specific player.
 void CS2A_PrintToClient(int slot, const char *fmt, ...);
 
-// Helper: send a message to all connected players' consoles.
-void CS2A_PrintToAll(const char *fmt, ...);
-
 // Helper: log an admin action to the database log table.
-void CS2A_LogAction(int adminSlot, const char *message);
+void CS2A_LogAction(int adminSlot, const char *message, const char *title = "Admin Command");
 
 // Send a formatted chat message to a player.
 void CS2A_PrintToChat(int slot, const char *fmt, ...);
-
-// Broadcast a formatted chat message to all connected players.
-void CS2A_ChatToAll(const char *fmt, ...);
-
-// Broadcast a formatted chat message to all connected admins.
-void CS2A_ChatToAdmins(const char *fmt, ...);
 
 // Reply to a command: sends to player's console AND chat (with config prefix).
 // For console callers (slot < 0), prints to server console only.

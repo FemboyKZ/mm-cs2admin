@@ -1,6 +1,7 @@
 #ifndef _INCLUDE_CS2A_CONFIG_H_
 #define _INCLUDE_CS2A_CONFIG_H_
 
+#include "utils/chat_colors.h"
 #include "utils/config_blocks.h"
 
 #include <string>
@@ -9,7 +10,7 @@ struct GeneralCfg : mmu::config::GeneralBlock
 {
 	// Shown to banned players on kick. Empty = not shown.
 	std::string website;
-	std::string chatPrefix = "\x03[CS2 Admin]\x01 ";
+	std::string chatPrefix = CHAT_COLOR_PURPLE "[CS2 Admin] ";
 
 	int serverId = -1;
 	bool addban = true;
@@ -66,7 +67,7 @@ struct ChatFloodCfg
 {
 	float cooldown = 0.75f; // Minimum seconds between messages
 	int maxMessages = 5;    // Messages in window before action
-	int muteMinutes = 0;    // Auto-mute length (0 = block only)
+	int gagMinutes = 0;     // Auto-gag length (0 = block only)
 };
 
 struct TagsCfg
@@ -82,7 +83,7 @@ struct TagsCfg
 	bool leaderboardTags = false;
 
 	// Chat line layout. Tokens: {tag} {name} {msg} {namecolor} {msgcolor} {teamcolor} {teamname}, plus the usual {color} tags.
-	// Dead/team variants pick up the same tokens.
+	// Dead/team variants pick up the same tokens. The color tags here and in the team colors are resolved at load.
 	std::string format = "{tag}{namecolor}{name}{default}: {msgcolor}{msg}";
 	std::string formatDead = "{grey}*{default} {tag}{namecolor}{name}{default}: {msgcolor}{msg}";
 	std::string formatTeam = "{grey}({teamname}){default} {tag}{namecolor}{name}{default}: {msgcolor}{msg}";

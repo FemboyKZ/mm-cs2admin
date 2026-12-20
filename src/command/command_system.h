@@ -57,9 +57,6 @@ public:
 	// Replies with the command's usage phrase.
 	void ReplyUsage(int slot, const char *name) const;
 
-	// Check if a gagged player should have their message blocked.
-	bool ShouldBlockChat(int slot);
-
 	// The permission check dispatch makes. False for an unknown name.
 	bool CanRun(int slot, const char *name) const;
 

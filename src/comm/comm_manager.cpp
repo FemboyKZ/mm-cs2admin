@@ -1,17 +1,22 @@
 #include "comm_manager.h"
 #include "utils/log.h"
+#include "utils/str.h"
 #include "src/common.h"
 #include "src/admin/admin_manager.h"
+#include "src/ban/ban_manager.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
+#include "src/player/player_manager.h"
 #include "src/queue/offline_queue.h"
 #include "src/lang/translations.h"
+#include "src/utils/duration.h"
 #include "src/utils/print_utils.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <sstream>
@@ -21,19 +26,58 @@ CS2ACommManager g_CS2ACommManager;
 // Bypasses MaxMinutes and the unblock immunity check, as in SourceComms.
 static const uint32_t COMM_BYPASS_FLAG = ADMFLAG_CHEATS;
 
-static void RecordIssuer(int adminSlot, int &immunity, uint64_t &steamid64)
+namespace
 {
-	if (adminSlot < 0)
+	CommBlock &Block(PlayerInfo &player, int type)
 	{
-		immunity = g_CS2AConfig.comms.consoleImmunity;
-		steamid64 = 0;
-		return;
+		return type == COMM_MUTE ? player.mute : player.gag;
 	}
-	const AdminEntry *admin = g_CS2AAdminManager.GetPlayerAdmin(adminSlot);
-	PlayerInfo *player = g_CS2APlayerManager.Get(adminSlot);
-	immunity = admin ? admin->immunity : 0;
-	steamid64 = player ? player->steamid64 : 0;
-}
+
+	struct BlockPhrases
+	{
+		const char *self;
+		const char *selfPermanent;
+		const char *selfSession;
+		const char *all;
+		const char *allPermanent;
+		const char *allSession;
+		const char *selfLift;
+		const char *allLift;
+	};
+
+	// Indexed by the COMM_MUTE/COMM_GAG bits minus one: mute, gag, silence.
+	const BlockPhrases kPhrases[] = {
+		{"You have been muted for %s. Reason: %s\n", "You have been permanently muted. Reason: %s\n", "You have been muted for this session.\n",
+		 "%s muted %s for %s. Reason: %s\n", "%s permanently muted %s. Reason: %s\n", "%s session-muted %s.\n", "You have been unmuted.\n",
+		 "%s unmuted %s.\n"},
+		{"You have been gagged for %s. Reason: %s\n", "You have been permanently gagged. Reason: %s\n", "You have been gagged for this session.\n",
+		 "%s gagged %s for %s. Reason: %s\n", "%s permanently gagged %s. Reason: %s\n", "%s session-gagged %s.\n", "You have been ungagged.\n",
+		 "%s ungagged %s.\n"},
+		{"You have been silenced for %s. Reason: %s\n", "You have been permanently silenced. Reason: %s\n",
+		 "You have been silenced for this session.\n", "%s silenced %s for %s. Reason: %s\n", "%s permanently silenced %s. Reason: %s\n",
+		 "%s session-silenced %s.\n", "You have been unsilenced.\n", "%s unsilenced %s.\n"},
+	};
+
+	void RecordIssuer(int adminSlot, CommBlock &block)
+	{
+		if (adminSlot < 0)
+		{
+			block.issuerImmunity = g_CS2AConfig.comms.consoleImmunity;
+			block.issuerSteamid64 = 0;
+			return;
+		}
+		const AdminEntry *admin = g_CS2AAdminManager.GetPlayerAdmin(adminSlot);
+		PlayerInfo *player = g_CS2APlayerManager.Get(adminSlot);
+		block.issuerImmunity = admin ? admin->immunity : 0;
+		block.issuerSteamid64 = player ? player->steamid64 : 0;
+	}
+
+	// Minutes left, rounded up, so a block in its last minute still reads as one.
+	std::string Remaining(int slot, double seconds)
+	{
+		return CS2A_FormatDuration(slot, std::max(1, static_cast<int>(std::ceil(seconds / 60.0))));
+	}
+} // namespace
 
 bool CS2ACommManager::CanLiftBlock(int callerSlot, int targetSlot, int type) const
 {
@@ -48,17 +92,14 @@ bool CS2ACommManager::CanLiftBlock(int callerSlot, int targetSlot, int type) con
 		return true;
 	}
 
-	bool active = (type == COMM_MUTE) ? target->isMuted : target->isGagged;
-	if (!active)
+	const CommBlock &block = Block(*target, type);
+	if (!block.active)
 	{
 		return true;
 	}
 
-	uint64_t issuer = (type == COMM_MUTE) ? target->muteIssuerSteamid64 : target->gagIssuerSteamid64;
-	int issuerImmunity = (type == COMM_MUTE) ? target->muteIssuerImmunity : target->gagIssuerImmunity;
-
 	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
-	if (caller && issuer != 0 && caller->steamid64 == issuer)
+	if (caller && block.issuerSteamid64 != 0 && caller->steamid64 == block.issuerSteamid64)
 	{
 		return true;
 	}
@@ -75,7 +116,7 @@ bool CS2ACommManager::CanLiftBlock(int callerSlot, int targetSlot, int type) con
 
 	const AdminEntry *admin = g_CS2AAdminManager.GetPlayerAdmin(callerSlot);
 	// At least equal rather than SourceComms' strictly higher, so peers at the same level can lift each other's blocks.
-	return (admin ? admin->immunity : 0) >= issuerImmunity;
+	return (admin ? admin->immunity : 0) >= block.issuerImmunity;
 }
 
 bool CS2ACommManager::IsAllowedLength(int callerSlot, int minutes) const
@@ -88,21 +129,20 @@ bool CS2ACommManager::IsAllowedLength(int callerSlot, int minutes) const
 	return minutes != 0 && minutes <= maxLength;
 }
 
-// A block from a comms row or a pending write. remaining is in seconds, 0 for permanent.
-static void ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaining, const char *reason, int issuerImmunity, uint64_t issuerSteamid64)
+void CS2ACommManager::ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaining, const char *reason, int issuerImmunity,
+									   uint64_t issuerSteamid64)
 {
 	const bool mute = type == COMM_MUTE;
-	bool &active = mute ? player->isMuted : player->isGagged;
-	std::string &why = mute ? player->muteReason : player->gagReason;
+	CommBlock &block = Block(*player, type);
 
 	// A reload re-verifies everyone, so only announce a block the player didn't already have.
-	const bool announce = !active;
-	active = true;
-	(mute ? player->isSessionMuted : player->isSessionGagged) = false;
-	why = reason ? reason : "";
-	(mute ? player->muteExpireTime : player->gagExpireTime) = remaining > 0 ? Plat_FloatTime() + remaining : 0.0;
-	(mute ? player->muteIssuerImmunity : player->gagIssuerImmunity) = issuerImmunity;
-	(mute ? player->muteIssuerSteamid64 : player->gagIssuerSteamid64) = issuerSteamid64;
+	const bool announce = !block.active;
+	block.active = true;
+	block.session = false;
+	block.reason = reason ? reason : "";
+	block.expires = remaining > 0 ? Plat_FloatTime() + remaining : 0.0;
+	block.issuerImmunity = issuerImmunity;
+	block.issuerSteamid64 = issuerSteamid64;
 	if (!announce)
 	{
 		return;
@@ -110,14 +150,14 @@ static void ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaini
 
 	if (remaining <= 0)
 	{
-		CS2A_PrintToChatT(slot, mute ? "You are permanently muted. Reason: %s\n" : "You are permanently gagged. Reason: %s\n", why.c_str());
+		CS2A_PrintToChatT(slot, mute ? "You are permanently muted. Reason: %s\n" : "You are permanently gagged. Reason: %s\n", block.reason.c_str());
 	}
 	else
 	{
-		CS2A_PrintToChatT(slot, mute ? "You are muted (%d seconds remaining). Reason: %s\n" : "You are gagged (%d seconds remaining). Reason: %s\n",
-						  remaining, why.c_str());
+		CS2A_PrintToChatT(slot, mute ? "You are muted (%s remaining). Reason: %s\n" : "You are gagged (%s remaining). Reason: %s\n",
+						  Remaining(slot, remaining).c_str(), block.reason.c_str());
 	}
-	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", why.c_str());
+	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", block.reason.c_str());
 }
 
 void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
@@ -145,131 +185,106 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 		return;
 	}
 
-	std::string suffix = g_CS2ADatabase.Escape(ownSuffix.c_str());
-	std::string prefix = g_CS2AConfig.database.prefix;
+	const char *prefix = g_CS2AConfig.database.prefix.c_str();
+	std::string authCond = CS2ADatabase::AuthMatch("c.authid", g_CS2ADatabase.Escape(ownSuffix.c_str()));
 
-	std::string authCond = CS2ADatabase::AuthMatch("c.authid", suffix);
+	std::string query = str::Format(
+		"SELECT (c.ends - %lld) AS remaining, c.length, c.type, c.reason, "
+		// Without IFNULL an admin with no group compares against NULL and loses their own immunity.
+		"CASE WHEN IFNULL(a.immunity, 0) >= IFNULL(g.immunity, 0) THEN IFNULL(a.immunity, 0) ELSE g.immunity END AS immunity, "
+		"c.aid, a.authid, c.adminIp "
+		"FROM %s_comms AS c "
+		"LEFT JOIN %s_admins AS a ON a.aid = c.aid "
+		"LEFT JOIN %s_srvgroups AS g ON g.name = a.srv_group "
+		"WHERE c.RemoveType IS NULL "
+		"AND %s "
+		"AND (c.length = '0' OR c.ends > %lld) "
+		// The loop below keeps the last row of each type, so order the strongest last: a permanent row wins, otherwise the one ending last.
+		"ORDER BY CASE WHEN c.length = '0' THEN 1 ELSE 0 END ASC, c.ends ASC",
+		now, prefix, prefix, prefix, authCond.c_str(), now);
 
-	char query[1024];
-	snprintf(query, sizeof(query),
-			 "SELECT (c.ends - %lld) AS remaining, "
-			 "c.length, c.type, c.created, c.reason, a.user, "
-			 // Without IFNULL an admin with no group compares against NULL and loses their own immunity.
-			 "CASE WHEN IFNULL(a.immunity, 0) >= IFNULL(g.immunity, 0) THEN IFNULL(a.immunity, 0) ELSE g.immunity END AS immunity, "
-			 "c.aid, c.sid, a.authid, c.adminIp "
-			 "FROM %s_comms AS c "
-			 "LEFT JOIN %s_admins AS a ON a.aid = c.aid "
-			 "LEFT JOIN %s_srvgroups AS g ON g.name = a.srv_group "
-			 "WHERE c.RemoveType IS NULL "
-			 "AND %s "
-			 "AND (c.length = '0' OR c.ends > %lld) "
-			 // The loop below keeps the last row of each type, so order the strongest last: a permanent row wins, otherwise the one ending last.
-			 "ORDER BY CASE WHEN c.length = '0' THEN 1 ELSE 0 END ASC, c.ends ASC",
-			 now, prefix.c_str(), prefix.c_str(), prefix.c_str(), authCond.c_str(), now);
+	g_CS2ADatabase.Query(
+		query.c_str(),
+		[slot, steamid64, generation = m_commGeneration[slot]](ISQLQuery *result)
+		{
+			if (!result)
+			{
+				return;
+			}
 
-	g_CS2ADatabase.Query(query,
-						 [slot, steamid64, generation = m_commGeneration[slot]](ISQLQuery *result)
-						 {
-							 if (!result)
-							 {
-								 return;
-							 }
+			PlayerInfo *player = g_CS2APlayerManager.Get(slot);
+			if (!player || player->steamid64 != steamid64)
+			{
+				return;
+			}
 
-							 PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-							 if (!player || !player->connected || player->steamid64 != steamid64)
-							 {
-								 return;
-							 }
+			// An admin changed this player's blocks while the query was in flight, so this answer is already out of date.
+			if (generation != g_CS2ACommManager.m_commGeneration[slot])
+			{
+				return;
+			}
 
-							 // An admin changed this player's blocks while the query was in flight, so this answer is already out of date.
-							 if (generation != g_CS2ACommManager.Generation(slot))
-							 {
-								 return;
-							 }
-
-							 ISQLResult *rs = result->GetResultSet();
-							 if (!rs)
-							 {
-								 return;
-							 }
-
-							 bool foundMute = false;
-							 bool foundGag = false;
-							 while (rs->MoreRows())
-							 {
-								 ISQLRow *row = rs->FetchRow();
-								 if (!row)
+			bool found[2] = {};
+			mmu::sql::ForEachRow(result,
+								 [&](ISQLResult *rs)
 								 {
-									 break;
-								 }
+									 int remaining = rs->GetInt(0);
+									 int length = rs->GetInt(1);
+									 int type = rs->GetInt(2);
+									 const char *reason = rs->GetString(3);
+									 int issuerImmunity = rs->GetInt(4);
+									 bool noAid = rs->GetInt(5) == 0;
+									 const char *issuerAuth = rs->GetString(6);
+									 const char *issuerIP = rs->GetString(7);
 
-								 // Column 0 = remaining seconds
-								 // Column 1 = length (0 = permanent)
-								 // Column 2 = type (1 = mute, 2 = gag)
-								 // Column 4 = reason
-								 int remaining = rs->GetInt(0);
-								 int length = rs->GetInt(1);
-								 int type = rs->GetInt(2);
-								 const char *reason = rs->GetString(4);
+									 // aid 0 is also any admin missing from the admins table, like a flat-file one. Only the console has no IP.
+									 bool byConsole = noAid && (!issuerIP || !*issuerIP);
+									 if (byConsole && g_CS2AConfig.comms.consoleImmunity > issuerImmunity)
+									 {
+										 issuerImmunity = g_CS2AConfig.comms.consoleImmunity;
+									 }
+									 else if (noAid && !byConsole)
+									 {
+										 // Unknown issuer, so any admin may lift it.
+										 issuerImmunity = -1;
+									 }
+									 uint64_t issuerSteamid64 = (noAid || !issuerAuth) ? 0 : ParseSteamID64(issuerAuth);
 
-								 // Column 6 = issuer immunity, 7 = issuer aid, 9 = issuer authid, 10 = issuer IP
-								 int issuerImmunity = rs->GetInt(6);
-								 const char *issuerIP = rs->GetString(10);
-								 bool noAid = rs->GetInt(7) == 0;
-								 // aid 0 is also any admin missing from the admins table, like a flat-file one. Only the console has no IP.
-								 bool byConsole = noAid && (!issuerIP || !*issuerIP);
-								 if (byConsole && g_CS2AConfig.comms.consoleImmunity > issuerImmunity)
-								 {
-									 issuerImmunity = g_CS2AConfig.comms.consoleImmunity;
-								 }
-								 else if (noAid && !byConsole)
-								 {
-									 // Unknown issuer, so any admin may lift it.
-									 issuerImmunity = -1;
-								 }
-								 const char *issuerAuth = rs->GetString(9);
-								 uint64_t issuerSteamid64 = (noAid || !issuerAuth) ? 0 : ParseSteamID64(issuerAuth);
+									 if (type != COMM_MUTE && type != COMM_GAG)
+									 {
+										 return;
+									 }
+									 found[type - 1] = true;
+									 ApplyStoredBlock(slot, player, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
+								 });
 
-								 if (type != COMM_MUTE && type != COMM_GAG)
-								 {
-									 continue;
-								 }
-								 (type == COMM_MUTE ? foundMute : foundGag) = true;
-								 ApplyStoredBlock(slot, player, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
-							 }
-
-							 // A block lifted elsewhere (web panel, another server) has no row any more.
-							 // Session blocks never had one, so they stay.
-							 // Nor has a block whose insert is still queued.
-							 if (!foundMute && player->isMuted && !player->isSessionMuted && !g_CS2ACommManager.HasPendingComm(steamid64, COMM_MUTE))
-							 {
-								 player->isMuted = false;
-								 player->muteExpireTime = 0.0;
-								 player->muteReason.clear();
-								 CS2A_PrintToChatT(slot, "You have been unmuted.\n");
-								 MMU_LOG_INFO("Mute for \"%s\" no longer in the database, lifted.\n", player->name.c_str());
-							 }
-							 if (!foundGag && player->isGagged && !player->isSessionGagged && !g_CS2ACommManager.HasPendingComm(steamid64, COMM_GAG))
-							 {
-								 player->isGagged = false;
-								 player->gagExpireTime = 0.0;
-								 player->gagReason.clear();
-								 CS2A_PrintToChatT(slot, "You have been ungagged.\n");
-								 MMU_LOG_INFO("Gag for \"%s\" no longer in the database, lifted.\n", player->name.c_str());
-							 }
-						 });
+			// A block lifted elsewhere (web panel, another server) has no row any more.
+			// Session blocks never had one, so they stay.
+			// Nor has a block whose insert is still queued.
+			for (int type : {COMM_MUTE, COMM_GAG})
+			{
+				CommBlock &block = Block(*player, type);
+				if (found[type - 1] || !block.active || block.session || g_CS2ACommManager.HasPendingComm(steamid64, type))
+				{
+					continue;
+				}
+				block = CommBlock();
+				CS2A_PrintToChatT(slot, kPhrases[type - 1].selfLift);
+				MMU_LOG_INFO("%s for \"%s\" no longer in the database, lifted.\n", type == COMM_MUTE ? "Mute" : "Gag", player->name.c_str());
+			}
+		});
 }
 
 bool CS2ACommManager::IsGagged(int slot)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	return player && player->isGagged;
+	return player && player->gag.active;
 }
 
 bool CS2ACommManager::IsMuted(int slot)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	return player && player->isMuted;
+	return player && player->mute.active;
 }
 
 void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot, int type)
@@ -280,35 +295,25 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 		return;
 	}
 
-	std::string prefix = g_CS2AConfig.database.prefix;
-	std::string escapedAuth = g_CS2ADatabase.Escape(authid);
-	std::string escapedName = g_CS2ADatabase.Escape(name ? name : "");
-	std::string escapedReason = g_CS2ADatabase.Escape(reason ? reason : "");
-	std::string rawAdminAuth = GetAdminAuthId(adminSlot);
-	std::string adminAuth = g_CS2ADatabase.Escape(rawAdminAuth.c_str());
-	std::string adminIP = g_CS2ADatabase.Escape(GetAdminIP(adminSlot).c_str());
-	std::string adminSuffix = g_CS2ADatabase.Escape(ExtractAuthSuffix(rawAdminAuth).c_str());
-
 	int lengthSec = (timeMinutes > 0 && timeMinutes <= INT_MAX / 60) ? timeMinutes * 60 : 0;
-	int sid = g_CS2AConfig.general.serverId != -1 ? g_CS2AConfig.general.serverId : 0;
 	long long now = (long long)std::time(nullptr);
-	std::string adminMatch = CS2ADatabase::AuthMatch("authid", adminSuffix);
 
-	char query[2048];
-	snprintf(query, sizeof(query),
-			 "INSERT INTO %s_comms (authid, name, created, ends, length, reason, aid, adminIp, sid, type) "
-			 "VALUES ('%s', '%s', %lld, %lld, %d, '%s', "
-			 "IFNULL((SELECT aid FROM %s_admins WHERE authid = '%s' OR %s), 0), "
-			 "'%s', %d, %d)",
-			 prefix.c_str(), escapedAuth.c_str(), escapedName.c_str(), now, now + lengthSec, lengthSec, escapedReason.c_str(), prefix.c_str(),
-			 adminAuth.c_str(), adminMatch.c_str(), adminIP.c_str(), sid, type);
+	std::string query =
+		str::Format("INSERT INTO %s_comms (authid, name, created, ends, length, reason, aid, adminIp, sid, type) "
+					"VALUES ('%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %d, %d)",
+					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(authid).c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now,
+					now + lengthSec, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
+					g_CS2ADatabase.Escape(GetAdminIP(adminSlot).c_str()).c_str(), CS2A_RowServerId(), type);
 
 	PendingComm pending;
 	pending.authSuffix = ExtractAuthSuffix(authid);
 	pending.type = type;
 	pending.ends = lengthSec > 0 ? now + lengthSec : 0;
 	pending.reason = reason ? reason : "";
-	RecordIssuer(adminSlot, pending.issuerImmunity, pending.issuerSteamid64);
+	CommBlock issuer;
+	RecordIssuer(adminSlot, issuer);
+	pending.issuerImmunity = issuer.issuerImmunity;
+	pending.issuerSteamid64 = issuer.issuerSteamid64;
 
 	const std::string note = "comm\t" + pending.authSuffix + "\t" + std::to_string(type) + "\t" + std::to_string(pending.ends) + "\t"
 							 + std::to_string(pending.issuerImmunity) + "\t" + std::to_string(pending.issuerSteamid64) + "\t" + pending.reason;
@@ -374,29 +379,14 @@ void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type)
 		return;
 	}
 
-	std::string prefix = g_CS2AConfig.database.prefix;
-
-	std::string suffix = g_CS2ADatabase.Escape(ExtractAuthSuffix(std::string(authid)).c_str());
-
-	std::string rawAdminAuth = GetAdminAuthId(adminSlot);
-	std::string adminAuth = g_CS2ADatabase.Escape(rawAdminAuth.c_str());
-	std::string adminSuffix = g_CS2ADatabase.Escape(ExtractAuthSuffix(rawAdminAuth).c_str());
-
-	long long now = (long long)std::time(nullptr);
-	std::string adminMatch = CS2ADatabase::AuthMatch("authid", adminSuffix);
-	std::string targetMatch = CS2ADatabase::AuthMatch("authid", suffix);
-
-	char query[1024];
-	snprintf(query, sizeof(query),
-			 "UPDATE %s_comms SET RemovedBy = "
-			 "IFNULL((SELECT aid FROM %s_admins WHERE authid = '%s' OR %s), 0), "
-			 "RemoveType = 'U', RemovedOn = %lld "
-			 "WHERE %s AND type = %d "
-			 "AND (length = '0' OR ends > %lld) "
-			 "AND RemoveType IS NULL",
-			 prefix.c_str(), prefix.c_str(), adminAuth.c_str(), adminMatch.c_str(), now, targetMatch.c_str(), type, now);
-
 	const std::string rawSuffix = ExtractAuthSuffix(std::string(authid));
+	long long now = (long long)std::time(nullptr);
+	std::string targetMatch = CS2ADatabase::AuthMatch("authid", g_CS2ADatabase.Escape(rawSuffix.c_str()));
+
+	std::string query = str::Format("UPDATE %s_comms SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
+									"WHERE %s AND type = %d AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
+									g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now, targetMatch.c_str(), type, now);
+
 	m_pendingComms.erase(std::remove_if(m_pendingComms.begin(), m_pendingComms.end(),
 										[&](const PendingComm &c) { return c.type == type && c.authSuffix == rawSuffix; }),
 						 m_pendingComms.end());
@@ -405,64 +395,7 @@ void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type)
 	g_CS2AOfflineQueue.Submit(query, nullptr, "uncomm\t" + rawSuffix + "\t" + std::to_string(type));
 }
 
-bool CS2ACommManager::MutePlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist)
-{
-	if (!ApplyMute(targetSlot, timeMinutes, reason, adminSlot, persist))
-	{
-		return false;
-	}
-	AnnounceBlock(targetSlot, adminSlot, timeMinutes, reason, "You have been permanently muted. Reason: %s\n",
-				  "You have been muted for %d minutes. Reason: %s\n", "%s muted %s (%d min). Reason: %s\n", "%s permanently muted %s. Reason: %s\n");
-	return true;
-}
-
-bool CS2ACommManager::GagPlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist)
-{
-	if (!ApplyGag(targetSlot, timeMinutes, reason, adminSlot, persist))
-	{
-		return false;
-	}
-	AnnounceBlock(targetSlot, adminSlot, timeMinutes, reason, "You have been permanently gagged. Reason: %s\n",
-				  "You have been gagged for %d minutes. Reason: %s\n", "%s gagged %s (%d min). Reason: %s\n",
-				  "%s permanently gagged %s. Reason: %s\n");
-	return true;
-}
-
-void CS2ACommManager::AnnounceBlock(int targetSlot, int adminSlot, int timeMinutes, const char *reason, const char *permanentPhrase,
-									const char *timedPhrase, const char *allPhrase, const char *allPermanentPhrase)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return;
-	}
-	const char *why = reason ? reason : "No reason";
-	std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
-	if (timeMinutes == 0)
-	{
-		CS2A_PrintToChatT(targetSlot, permanentPhrase, why);
-		CS2A_ChatToAllT(allPermanentPhrase, adminName.c_str(), target->name.c_str(), why);
-	}
-	else
-	{
-		CS2A_PrintToChatT(targetSlot, timedPhrase, timeMinutes, why);
-		CS2A_ChatToAllT(allPhrase, adminName.c_str(), target->name.c_str(), timeMinutes, why);
-	}
-}
-
-void CS2ACommManager::AnnounceLift(int targetSlot, int adminSlot, const char *selfPhrase, const char *allPhrase)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return;
-	}
-	CS2A_PrintToChatT(targetSlot, selfPhrase);
-	std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
-	CS2A_ChatToAllT(allPhrase, adminName.c_str(), target->name.c_str());
-}
-
-bool CS2ACommManager::ApplyMute(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist)
+bool CS2ACommManager::Apply(int targetSlot, int type, int minutes, const char *reason, int adminSlot, bool persist)
 {
 	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
 	if (!target)
@@ -470,40 +403,38 @@ bool CS2ACommManager::ApplyMute(int targetSlot, int timeMinutes, const char *rea
 		return false;
 	}
 
-	if (g_CS2AForwards.FireOnMutePlayer(targetSlot, adminSlot, timeMinutes, reason))
+	const bool mute = type == COMM_MUTE;
+	const bool session = minutes < 0;
+	const char *why = session ? (mute ? "Session mute" : "Session gag") : (reason ? reason : "");
+	if (mute ? g_CS2AForwards.FireOnMutePlayer(targetSlot, adminSlot, minutes, why)
+			 : g_CS2AForwards.FireOnGagPlayer(targetSlot, adminSlot, minutes, why))
 	{
 		return false;
 	}
 
 	BumpGeneration(targetSlot);
-	target->isMuted = true;
-	target->isSessionMuted = false;
-	target->muteReason = reason ? reason : "";
-	if (timeMinutes > 0)
-	{
-		target->muteExpireTime = Plat_FloatTime() + ((double)timeMinutes * 60.0);
-	}
-	else
-	{
-		target->muteExpireTime = 0.0;
-	}
-	RecordIssuer(adminSlot, target->muteIssuerImmunity, target->muteIssuerSteamid64);
+	CommBlock &block = Block(*target, type);
+	block.active = true;
+	block.session = session;
+	block.reason = why;
+	block.expires = minutes > 0 ? Plat_FloatTime() + minutes * 60.0 : 0.0;
+	RecordIssuer(adminSlot, block);
 
-	if (persist)
+	if (persist && !session)
 	{
-		InsertComm(target->authid.c_str(), target->name.c_str(), timeMinutes, reason, adminSlot, COMM_MUTE);
+		InsertComm(target->authid.c_str(), target->name.c_str(), minutes, reason, adminSlot, type);
 	}
 
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Muted \"%s\" (%s) for %d min. Reason: %s", target->name.c_str(), target->authid.c_str(), timeMinutes,
-			 reason ? reason : "No reason");
-	CS2A_LogAction(adminSlot, logMsg);
-
-	MMU_LOG_INFO("Muted \"%s\" for %d min. Reason: %s\n", target->name.c_str(), timeMinutes, reason ? reason : "No reason");
+	const std::string logMsg = session
+								   ? str::Format("Session-%s \"%s\" (%s)", mute ? "muted" : "gagged", target->name.c_str(), target->authid.c_str())
+								   : str::Format("%s \"%s\" (%s) for %d min. Reason: %s", mute ? "Muted" : "Gagged", target->name.c_str(),
+												 target->authid.c_str(), minutes, reason ? reason : "No reason");
+	CS2A_LogAction(adminSlot, logMsg.c_str());
+	MMU_LOG_INFO("%s\n", logMsg.c_str());
 	return true;
 }
 
-bool CS2ACommManager::ApplyGag(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist)
+bool CS2ACommManager::Lift(int targetSlot, int type, int adminSlot, bool persist)
 {
 	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
 	if (!target)
@@ -511,255 +442,114 @@ bool CS2ACommManager::ApplyGag(int targetSlot, int timeMinutes, const char *reas
 		return false;
 	}
 
-	if (g_CS2AForwards.FireOnGagPlayer(targetSlot, adminSlot, timeMinutes, reason))
-	{
-		return false;
-	}
-
-	BumpGeneration(targetSlot);
-	target->isGagged = true;
-	target->isSessionGagged = false;
-	target->gagReason = reason ? reason : "";
-	if (timeMinutes > 0)
-	{
-		target->gagExpireTime = Plat_FloatTime() + ((double)timeMinutes * 60.0);
-	}
-	else
-	{
-		target->gagExpireTime = 0.0;
-	}
-	RecordIssuer(adminSlot, target->gagIssuerImmunity, target->gagIssuerSteamid64);
-
-	if (persist)
-	{
-		InsertComm(target->authid.c_str(), target->name.c_str(), timeMinutes, reason, adminSlot, COMM_GAG);
-	}
-
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Gagged \"%s\" (%s) for %d min. Reason: %s", target->name.c_str(), target->authid.c_str(), timeMinutes,
-			 reason ? reason : "No reason");
-	CS2A_LogAction(adminSlot, logMsg);
-
-	MMU_LOG_INFO("Gagged \"%s\" for %d min. Reason: %s\n", target->name.c_str(), timeMinutes, reason ? reason : "No reason");
-	return true;
-}
-
-int CS2ACommManager::SilencePlayer(int targetSlot, int timeMinutes, const char *reason, int adminSlot, bool persist)
-{
-	if (g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, timeMinutes, reason))
-	{
-		return 0;
-	}
-
-	// The mute and gag forwards still fire, so one of them can block its half.
-	// The announcement then names whatever actually applied instead of claiming a full silence.
-	bool muted = ApplyMute(targetSlot, timeMinutes, reason, adminSlot, persist);
-	bool gagged = ApplyGag(targetSlot, timeMinutes, reason, adminSlot, persist);
-	if (muted && gagged)
-	{
-		AnnounceBlock(targetSlot, adminSlot, timeMinutes, reason, "You have been permanently silenced. Reason: %s\n",
-					  "You have been silenced for %d minutes. Reason: %s\n", "%s silenced %s (%d min). Reason: %s\n",
-					  "%s permanently silenced %s. Reason: %s\n");
-	}
-	else if (muted)
-	{
-		AnnounceBlock(targetSlot, adminSlot, timeMinutes, reason, "You have been permanently muted. Reason: %s\n",
-					  "You have been muted for %d minutes. Reason: %s\n", "%s muted %s (%d min). Reason: %s\n",
-					  "%s permanently muted %s. Reason: %s\n");
-	}
-	else if (gagged)
-	{
-		AnnounceBlock(targetSlot, adminSlot, timeMinutes, reason, "You have been permanently gagged. Reason: %s\n",
-					  "You have been gagged for %d minutes. Reason: %s\n", "%s gagged %s (%d min). Reason: %s\n",
-					  "%s permanently gagged %s. Reason: %s\n");
-	}
-	return (muted ? COMM_MUTE : 0) | (gagged ? COMM_GAG : 0);
-}
-
-bool CS2ACommManager::UnmutePlayer(int targetSlot, int adminSlot, bool persist)
-{
-	if (!LiftMute(targetSlot, adminSlot, persist))
-	{
-		return false;
-	}
-	AnnounceLift(targetSlot, adminSlot, "You have been unmuted.\n", "%s unmuted %s.\n");
-	return true;
-}
-
-bool CS2ACommManager::UngagPlayer(int targetSlot, int adminSlot, bool persist)
-{
-	if (!LiftGag(targetSlot, adminSlot, persist))
-	{
-		return false;
-	}
-	AnnounceLift(targetSlot, adminSlot, "You have been ungagged.\n", "%s ungagged %s.\n");
-	return true;
-}
-
-int CS2ACommManager::UnsilencePlayer(int targetSlot, int adminSlot)
-{
-	g_CS2AForwards.FireOnUnsilencePlayer(targetSlot, adminSlot);
-	bool unmuted = LiftMute(targetSlot, adminSlot, true);
-	bool ungagged = LiftGag(targetSlot, adminSlot, true);
-	if (unmuted && ungagged)
-	{
-		AnnounceLift(targetSlot, adminSlot, "You have been unsilenced.\n", "%s unsilenced %s.\n");
-	}
-	else if (unmuted)
-	{
-		AnnounceLift(targetSlot, adminSlot, "You have been unmuted.\n", "%s unmuted %s.\n");
-	}
-	else if (ungagged)
-	{
-		AnnounceLift(targetSlot, adminSlot, "You have been ungagged.\n", "%s ungagged %s.\n");
-	}
-	return (unmuted ? COMM_MUTE : 0) | (ungagged ? COMM_GAG : 0);
-}
-
-bool CS2ACommManager::LiftMute(int targetSlot, int adminSlot, bool persist)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return false;
-	}
-
+	CommBlock &block = Block(*target, type);
 	// Nothing to lift here, but the DB can still hold a row this server never loaded (added elsewhere while the player was on), so clear it quietly.
-	if (!target->isMuted)
+	if (!block.active)
 	{
 		if (persist)
 		{
-			RemoveComm(target->authid.c_str(), adminSlot, COMM_MUTE);
+			RemoveComm(target->authid.c_str(), adminSlot, type);
 		}
 		return false;
 	}
 
-	g_CS2AForwards.FireOnUnmutePlayer(targetSlot, adminSlot);
+	if (type == COMM_MUTE)
+	{
+		g_CS2AForwards.FireOnUnmutePlayer(targetSlot, adminSlot);
+	}
+	else
+	{
+		g_CS2AForwards.FireOnUngagPlayer(targetSlot, adminSlot);
+	}
 
 	BumpGeneration(targetSlot);
-	target->isMuted = false;
-	target->isSessionMuted = false;
-	target->muteReason.clear();
-	target->muteExpireTime = 0.0;
+	block = CommBlock();
 
 	if (persist)
 	{
-		RemoveComm(target->authid.c_str(), adminSlot, COMM_MUTE);
+		RemoveComm(target->authid.c_str(), adminSlot, type);
 	}
 
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Unmuted \"%s\" (%s)", target->name.c_str(), target->authid.c_str());
-	CS2A_LogAction(adminSlot, logMsg);
+	CS2A_LogAction(adminSlot,
+				   str::Format("%s \"%s\" (%s)", type == COMM_MUTE ? "Unmuted" : "Ungagged", target->name.c_str(), target->authid.c_str()).c_str());
 	return true;
 }
 
-bool CS2ACommManager::LiftGag(int targetSlot, int adminSlot, bool persist)
+int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const char *reason, int adminSlot, bool persist)
 {
 	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return false;
-	}
-
-	if (!target->isGagged)
-	{
-		if (persist)
-		{
-			RemoveComm(target->authid.c_str(), adminSlot, COMM_GAG);
-		}
-		return false;
-	}
-
-	g_CS2AForwards.FireOnUngagPlayer(targetSlot, adminSlot);
-
-	BumpGeneration(targetSlot);
-	target->isGagged = false;
-	target->isSessionGagged = false;
-	target->gagReason.clear();
-	target->gagExpireTime = 0.0;
-
-	if (persist)
-	{
-		RemoveComm(target->authid.c_str(), adminSlot, COMM_GAG);
-	}
-
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Ungagged \"%s\" (%s)", target->name.c_str(), target->authid.c_str());
-	CS2A_LogAction(adminSlot, logMsg);
-	return true;
-}
-
-bool CS2ACommManager::SessionMutePlayer(int targetSlot, int adminSlot)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return false;
-	}
-
-	if (g_CS2AForwards.FireOnMutePlayer(targetSlot, adminSlot, -1, "Session mute"))
-	{
-		return false;
-	}
-
-	BumpGeneration(targetSlot);
-	target->isMuted = true;
-	target->isSessionMuted = true;
-	target->muteExpireTime = 0.0;
-	target->muteReason = "Session mute";
-	RecordIssuer(adminSlot, target->muteIssuerImmunity, target->muteIssuerSteamid64);
-
-	std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
-
-	CS2A_PrintToChatT(targetSlot, "You have been muted for this session.\n");
-	CS2A_ChatToAllT("%s session-muted %s.\n", adminName.c_str(), target->name.c_str());
-
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Session-muted \"%s\" (%s)", target->name.c_str(), target->authid.c_str());
-	CS2A_LogAction(adminSlot, logMsg);
-	return true;
-}
-
-bool CS2ACommManager::SessionGagPlayer(int targetSlot, int adminSlot)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		return false;
-	}
-
-	if (g_CS2AForwards.FireOnGagPlayer(targetSlot, adminSlot, -1, "Session gag"))
-	{
-		return false;
-	}
-
-	BumpGeneration(targetSlot);
-	target->isGagged = true;
-	target->isSessionGagged = true;
-	target->gagExpireTime = 0.0;
-	target->gagReason = "Session gag";
-	RecordIssuer(adminSlot, target->gagIssuerImmunity, target->gagIssuerSteamid64);
-
-	std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
-
-	CS2A_PrintToChatT(targetSlot, "You have been gagged for this session.\n");
-	CS2A_ChatToAllT("%s session-gagged %s.\n", adminName.c_str(), target->name.c_str());
-
-	char logMsg[512];
-	snprintf(logMsg, sizeof(logMsg), "Session-gagged \"%s\" (%s)", target->name.c_str(), target->authid.c_str());
-	CS2A_LogAction(adminSlot, logMsg);
-	return true;
-}
-
-int CS2ACommManager::SessionSilencePlayer(int targetSlot, int adminSlot)
-{
-	if (g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, -1, "Session silence"))
+	// A bot has no SteamID for the comms row.
+	if (!target || target->fakePlayer || !(types & COMM_SILENCE))
 	{
 		return 0;
 	}
-	bool muted = SessionMutePlayer(targetSlot, adminSlot);
-	bool gagged = SessionGagPlayer(targetSlot, adminSlot);
-	return (muted ? COMM_MUTE : 0) | (gagged ? COMM_GAG : 0);
+
+	if (types == COMM_SILENCE && g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, minutes, minutes < 0 ? "Session silence" : reason))
+	{
+		return 0;
+	}
+
+	int applied = 0;
+	for (int type : {COMM_MUTE, COMM_GAG})
+	{
+		if ((types & type) && Apply(targetSlot, type, minutes, reason, adminSlot, persist))
+		{
+			applied |= type;
+		}
+	}
+	if (!applied)
+	{
+		return 0;
+	}
+
+	const BlockPhrases &phrases = kPhrases[applied - 1];
+	const std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
+	const char *why = reason ? reason : "No reason";
+	if (minutes < 0)
+	{
+		CS2A_PrintToChatT(targetSlot, phrases.selfSession);
+		CS2A_ChatToAllT(phrases.allSession, adminName.c_str(), target->name.c_str());
+	}
+	else if (minutes == 0)
+	{
+		CS2A_PrintToChatT(targetSlot, phrases.selfPermanent, why);
+		CS2A_ChatToAllT(phrases.allPermanent, adminName.c_str(), target->name.c_str(), why);
+	}
+	else
+	{
+		CS2A_PrintToChatT(targetSlot, phrases.self, CS2A_FormatDuration(targetSlot, minutes).c_str(), why);
+		CS2A_ChatToAllT(phrases.all, adminName.c_str(), target->name.c_str(), CS2A_FormatDuration(-1, minutes).c_str(), why);
+	}
+	return applied;
+}
+
+int CS2ACommManager::UnblockPlayer(int targetSlot, int types, int adminSlot, bool persist)
+{
+	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
+	if (!target || !(types & COMM_SILENCE))
+	{
+		return 0;
+	}
+
+	if (types == COMM_SILENCE)
+	{
+		g_CS2AForwards.FireOnUnsilencePlayer(targetSlot, adminSlot);
+	}
+
+	int lifted = 0;
+	for (int type : {COMM_MUTE, COMM_GAG})
+	{
+		if ((types & type) && Lift(targetSlot, type, adminSlot, persist))
+		{
+			lifted |= type;
+		}
+	}
+	if (lifted)
+	{
+		CS2A_PrintToChatT(targetSlot, kPhrases[lifted - 1].selfLift);
+		CS2A_ChatToAllT(kPhrases[lifted - 1].allLift, g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), target->name.c_str());
+	}
+	return lifted;
 }
 
 void CS2ACommManager::CheckExpiredComms()
@@ -774,46 +564,18 @@ void CS2ACommManager::CheckExpiredComms()
 			continue;
 		}
 
-		if (player->isMuted && !player->isSessionMuted && player->muteExpireTime > 0.0 && curtime >= player->muteExpireTime)
+		for (int type : {COMM_MUTE, COMM_GAG})
 		{
-			player->isMuted = false;
-			player->muteExpireTime = 0.0;
-			player->muteReason.clear();
-			CS2A_PrintToChatT(i, "Your mute has expired.\n");
-			MMU_LOG_INFO("Mute expired for \"%s\" (%s).\n", player->name.c_str(), player->authid.c_str());
+			CommBlock &block = Block(*player, type);
+			if (!block.active || block.session || block.expires <= 0.0 || curtime < block.expires)
+			{
+				continue;
+			}
+			block = CommBlock();
+			const bool mute = type == COMM_MUTE;
+			CS2A_PrintToChatT(i, mute ? "Your mute has expired.\n" : "Your gag has expired.\n");
+			MMU_LOG_INFO("%s expired for \"%s\" (%s).\n", mute ? "Mute" : "Gag", player->name.c_str(), player->authid.c_str());
 		}
-
-		if (player->isGagged && !player->isSessionGagged && player->gagExpireTime > 0.0 && curtime >= player->gagExpireTime)
-		{
-			player->isGagged = false;
-			player->gagExpireTime = 0.0;
-			player->gagReason.clear();
-			CS2A_PrintToChatT(i, "Your gag has expired.\n");
-			MMU_LOG_INFO("Gag expired for \"%s\" (%s).\n", player->name.c_str(), player->authid.c_str());
-		}
-	}
-}
-
-void CS2ACommManager::OnClientDisconnect(int slot)
-{
-	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player)
-	{
-		return;
-	}
-
-	// Session blocks are cleared on disconnect (they have no DB record)
-	if (player->isSessionMuted)
-	{
-		player->isMuted = false;
-		player->isSessionMuted = false;
-		player->muteReason.clear();
-	}
-	if (player->isSessionGagged)
-	{
-		player->isGagged = false;
-		player->isSessionGagged = false;
-		player->gagReason.clear();
 	}
 }
 
@@ -828,53 +590,90 @@ void CS2ACommManager::PrintCommsStatus(int targetSlot, int callerSlot)
 
 	CS2A_ReplyToCommandT(callerSlot, "Comm status for \"%s\" (%s):\n", target->name.c_str(), target->authid.c_str());
 
-	if (target->isMuted)
+	struct StatusPhrases
 	{
-		if (target->isSessionMuted)
-		{
-			CS2A_ReplyToCommandT(callerSlot, "  Muted: Session only\n");
-		}
-		else if (target->muteExpireTime > 0.0)
-		{
-			int remaining = (int)(target->muteExpireTime - Plat_FloatTime());
-			if (remaining < 0)
-			{
-				remaining = 0;
-			}
-			CS2A_ReplyToCommandT(callerSlot, "  Muted: %d seconds remaining. Reason: %s\n", remaining, target->muteReason.c_str());
-		}
-		else
-		{
-			CS2A_ReplyToCommandT(callerSlot, "  Muted: Permanent. Reason: %s\n", target->muteReason.c_str());
-		}
-	}
-	else
-	{
-		CS2A_ReplyToCommandT(callerSlot, "  Muted: No\n");
-	}
+		const char *session;
+		const char *timed;
+		const char *permanent;
+		const char *none;
+	};
 
-	if (target->isGagged)
+	static const StatusPhrases kStatus[] = {
+		{"  Muted: Session only\n", "  Muted: %s remaining. Reason: %s\n", "  Muted: Permanent. Reason: %s\n", "  Muted: No\n"},
+		{"  Gagged: Session only\n", "  Gagged: %s remaining. Reason: %s\n", "  Gagged: Permanent. Reason: %s\n", "  Gagged: No\n"},
+	};
+
+	for (int type : {COMM_MUTE, COMM_GAG})
 	{
-		if (target->isSessionGagged)
+		const CommBlock &block = Block(*target, type);
+		const StatusPhrases &phrases = kStatus[type - 1];
+		if (!block.active)
 		{
-			CS2A_ReplyToCommandT(callerSlot, "  Gagged: Session only\n");
+			CS2A_ReplyToCommandT(callerSlot, phrases.none);
 		}
-		else if (target->gagExpireTime > 0.0)
+		else if (block.session)
 		{
-			int remaining = (int)(target->gagExpireTime - Plat_FloatTime());
-			if (remaining < 0)
-			{
-				remaining = 0;
-			}
-			CS2A_ReplyToCommandT(callerSlot, "  Gagged: %d seconds remaining. Reason: %s\n", remaining, target->gagReason.c_str());
+			CS2A_ReplyToCommandT(callerSlot, phrases.session);
+		}
+		else if (block.expires > 0.0)
+		{
+			CS2A_ReplyToCommandT(callerSlot, phrases.timed, Remaining(callerSlot, block.expires - Plat_FloatTime()).c_str(), block.reason.c_str());
 		}
 		else
 		{
-			CS2A_ReplyToCommandT(callerSlot, "  Gagged: Permanent. Reason: %s\n", target->gagReason.c_str());
+			CS2A_ReplyToCommandT(callerSlot, phrases.permanent, block.reason.c_str());
 		}
 	}
-	else
-	{
-		CS2A_ReplyToCommandT(callerSlot, "  Gagged: No\n");
-	}
+}
+
+void CS2ACommManager::ListComms(int callerSlot, const char *authid)
+{
+	std::string suffix = g_CS2ADatabase.Escape(ExtractAuthSuffix(std::string(authid)).c_str());
+	const char *prefix = g_CS2AConfig.database.prefix.c_str();
+
+	std::string query = str::Format("SELECT c.created, IFNULL(a.user, 'Console'), c.length, c.type, "
+									"c.RemoveType, c.reason, c.ends "
+									"FROM %s_comms c LEFT JOIN %s_admins a ON a.aid = c.aid "
+									"WHERE %s ORDER BY c.created DESC LIMIT 10",
+									prefix, prefix, CS2ADatabase::AuthMatch("c.authid", suffix).c_str());
+
+	CS2A_ListHistory(callerSlot, query,
+					 [callerSlot, authid = std::string(authid)](ISQLQuery *result)
+					 {
+						 const long long now = (long long)std::time(nullptr);
+						 bool header = false;
+						 mmu::sql::ForEachRow(
+							 result,
+							 [&](ISQLResult *rs)
+							 {
+								 if (!header)
+								 {
+									 header = true;
+									 CS2A_ReplyToCommandT(callerSlot, "Comm history for %s (last 10):\n", authid.c_str());
+									 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n",
+														  CS2A_Translate(callerSlot, "Date").c_str(), CS2A_Translate(callerSlot, "Admin").c_str(),
+														  CS2A_Translate(callerSlot, "Type").c_str(), CS2A_Translate(callerSlot, "Length").c_str(),
+														  "R", CS2A_Translate(callerSlot, "Reason").c_str());
+								 }
+
+								 const char *admin = rs->GetString(1);
+								 const int length = rs->GetInt(2);
+								 int type = rs->GetInt(3);
+								 const char *removeType = rs->GetString(4);
+								 const char *reason = rs->GetString(5);
+
+								 const std::string typeStr = (type == COMM_MUTE)  ? CS2A_Translate(callerSlot, "Mute")
+															 : (type == COMM_GAG) ? CS2A_Translate(callerSlot, "Gag")
+																				  : "?";
+								 const char *status = (removeType && *removeType) ? removeType : (length != 0 && rs->GetInt64(6) <= now) ? "E" : " ";
+
+								 CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
+													  admin ? admin : CS2A_Translate(callerSlot, "Unknown").c_str(), typeStr.c_str(),
+													  CS2A_FormatLength(callerSlot, length).c_str(), status, reason ? reason : "");
+							 });
+						 if (!header)
+						 {
+							 CS2A_ReplyToCommandT(callerSlot, "No comm blocks found for %s.\n", authid.c_str());
+						 }
+					 });
 }

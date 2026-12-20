@@ -17,6 +17,7 @@ public:
 	// Persist a write, then send it if the DB is connected.
 	// `onWritten` runs once the database has it. It does not survive a restart.
 	// `note` does, and LoadFromFile's `restore` rebuilds the callback from it.
+	// A full queue drops the write and tells the admins, `onWritten` then never runs.
 	void Submit(const std::string &query, std::function<void()> onWritten = nullptr, std::string note = "");
 
 	// Re-send entries that are not already in flight.
@@ -24,7 +25,7 @@ public:
 	void ProcessQueue();
 
 	// Persist the journal to disk
-	void SaveToFile();
+	void SaveToFile() const;
 
 	// Load the journal from disk (called on plugin load)
 	using RestoreFn = std::function<std::function<void()>(const std::string &note)>;
@@ -34,11 +35,6 @@ public:
 	bool HasItems() const
 	{
 		return !m_entries.empty();
-	}
-
-	size_t GetQueueSize() const
-	{
-		return m_entries.size();
 	}
 
 	static constexpr size_t MAX_QUEUE_SIZE = 500;

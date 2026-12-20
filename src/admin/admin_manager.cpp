@@ -4,6 +4,7 @@
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
+#include "src/forwards/forwards.h"
 #include "src/player/player_manager.h"
 #include "src/tags/tag_manager.h"
 
@@ -90,8 +91,6 @@ void CS2AAdminManager::AddGroup(std::vector<std::string> &groups, const std::str
 
 void CS2AAdminManager::ReloadAdmins()
 {
-	m_passwordFailures.clear();
-
 	// Startup fires this from both the DB connect callback and the first level init,
 	// and a map change can land on top of an mm_admin_reload. Run one chain at a time.
 	double now = Plat_FloatTime();
@@ -135,15 +134,12 @@ void CS2AAdminManager::ReloadAdmins()
 	else
 	{
 		// DB configured but unreachable, so use the last good load.
-		if (g_CS2AConfig.general.adminsEnabled && g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsInitialized())
+		if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsInitialized() && !(g_CS2AConfig.general.backupConfigs && LoadBackup()))
 		{
-			LoadBackup();
+			RestoreLastDbData();
 		}
 
-		// No DB, just apply flat file admins to connected players
-		CommitLoadedData();
-		MergeAndApplyAll();
-		g_CS2ATagManager.UpdateAllClanTags();
+		ApplyLoadedData();
 		MMU_LOG_INFO("Admin reload complete (flat file only).\n");
 		FinishReload();
 	}
@@ -166,6 +162,33 @@ void CS2AAdminManager::CommitLoadedData()
 	m_loadingGroups.clear();
 	m_loadingGroupIdToName.clear();
 	m_loadingGlobalOverrides.clear();
+
+	for (const auto &[identity, admin] : m_flatFileAdmins)
+	{
+		for (const std::string &groupName : admin.groups)
+		{
+			if (m_groups.find(groupName) == m_groups.end())
+			{
+				MMU_LOG_WARN("Admin \"%s\" references group \"%s\", which does not exist.\n", identity.c_str(), groupName.c_str());
+			}
+		}
+	}
+}
+
+void CS2AAdminManager::ApplyLoadedData()
+{
+	CommitLoadedData();
+	MergeAndApplyAll();
+	g_CS2ATagManager.UpdateAllClanTags();
+	g_CS2AForwards.FireOnAdminsReloaded();
+}
+
+void CS2AAdminManager::RestoreLastDbData()
+{
+	m_loadingDbAdmins = m_dbAdmins;
+	m_loadingGroups = m_dbGroups;
+	m_loadingGroupIdToName = m_groupIdToName;
+	m_loadingGlobalOverrides = m_dbGlobalOverrides;
 }
 
 void CS2AAdminManager::FinishReload()
@@ -229,11 +252,6 @@ bool CS2AAdminManager::LookupAdmin(const char *authid, AdminEntry &merged) const
 				{
 					merged.immunity = grpIt->second.immunity;
 				}
-			}
-			else
-			{
-				MMU_LOG_INFO("Warning: admin \"%s\" references group \"%s\" which does not exist in admin_groups.cfg.\n", normalized.c_str(),
-							 groupName.c_str());
 			}
 		}
 		found = true;
@@ -301,10 +319,13 @@ void CS2AAdminManager::AssignAdminToPlayer(int slot)
 		found = false;
 	}
 
+	// A reload re-assigns everyone, so only a change is worth a line.
+	const bool changed =
+		found != m_playerHasAdmin[slot] || merged.flags != m_playerAdmins[slot].flags || merged.immunity != m_playerAdmins[slot].immunity;
 	m_playerHasAdmin[slot] = found;
 	m_playerAdmins[slot] = merged;
 
-	if (found)
+	if (found && changed)
 	{
 		MMU_LOG_INFO("Admin assigned: \"%s\" (%s) flags=%s immunity=%d\n", player->name.c_str(), normalized.c_str(),
 					 FlagsToString(merged.flags).c_str(), merged.immunity);
@@ -335,8 +356,11 @@ bool CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
 	if (!m_playerHasAdmin[slot])
 	{
 		m_passwordFailures[player->steamid64]++;
+		return false;
 	}
-	return m_playerHasAdmin[slot];
+	m_passwordFailures.erase(player->steamid64);
+	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
+	return true;
 }
 
 bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag)
@@ -352,6 +376,26 @@ bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag)
 	}
 
 	return HasFlag(m_playerAdmins[slot].flags, flag);
+}
+
+bool CS2AAdminManager::CanTarget(int callerSlot, int targetImmunity)
+{
+	if (callerSlot < 0 || targetImmunity <= 0 || PlayerHasFlag(callerSlot, ADMFLAG_ROOT))
+	{
+		return true;
+	}
+	const AdminEntry *caller = GetPlayerAdmin(callerSlot);
+	return caller && caller->immunity > targetImmunity;
+}
+
+bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot)
+{
+	if (callerSlot == targetSlot)
+	{
+		return true;
+	}
+	const AdminEntry *target = GetPlayerAdmin(targetSlot);
+	return CanTarget(callerSlot, target ? target->immunity : 0);
 }
 
 bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag)
@@ -453,37 +497,4 @@ const AdminEntry *CS2AAdminManager::GetPlayerAdmin(int slot)
 	}
 
 	return &m_playerAdmins[slot];
-}
-
-const AdminGroup *CS2AAdminManager::GetGroup(const char *name) const
-{
-	if (!name || !*name)
-	{
-		return nullptr;
-	}
-
-	auto it = m_groups.find(name);
-	return it != m_groups.end() ? &it->second : nullptr;
-}
-
-void CS2AAdminManager::Clear()
-{
-	m_flatFileAdmins.clear();
-	m_dbAdmins.clear();
-	m_groups.clear();
-	m_groupIdToName.clear();
-	m_globalOverrides.clear();
-	m_dbGroups.clear();
-	m_dbGlobalOverrides.clear();
-	m_loadingDbAdmins.clear();
-	m_loadingGroups.clear();
-	m_loadingGroupIdToName.clear();
-	m_loadingGlobalOverrides.clear();
-	for (int i = 0; i < MAXPLAYERS; i++)
-	{
-		m_playerHasAdmin[i] = false;
-		m_playerAdmins[i] = {};
-		m_playerPassword[i].clear();
-	}
-	m_passwordFailures.clear();
 }

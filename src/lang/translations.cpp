@@ -1,11 +1,19 @@
 #include "translations.h"
 
 #include "game/cvarquery.h"
+#include "src/common.h"
+#include "src/config/config.h"
 
 #include <cstdarg>
 #include <cstdio>
 
 mmu::Translations g_CS2ATranslations;
+
+void CS2A_LoadTranslations()
+{
+	g_CS2ATranslations.Load(g_SMAPI->GetBaseDir(), "cs2admin");
+	g_CS2ATranslations.SetDefaultLanguage(g_CS2AConfig.general.defaultLanguage);
+}
 
 std::string CS2A_Translate(int slot, const char *phrase)
 {

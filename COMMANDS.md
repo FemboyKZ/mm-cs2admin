@@ -6,7 +6,7 @@
 | --------------- | ------------------------------------------ | --------------- | --------------------------------------------------------------------------------------------- |
 | `!ban`          | `!ban <target> time=<time> [reason=]`      | `d` (Ban)       | Ban a connected player. Time in minutes (supports suffixes: h/d/w/mo), 0 = permanent.         |
 | `!unban`        | `!unban <steamid\|ip>`                     | `e` (Unban)     | Unban a player by SteamID, or an IP ban. Off when `Unban` is 0.                               |
-| `!addban`       | `!addban <steamid> time=<time> [reason=]`  | `d` (Ban)       | Ban a SteamID, online or not. Off when `Addban` is 0.                                         |
+| `!addban`       | `!addban <steamid> time=<time> [reason=]`  | `m` (RCON)      | Ban a SteamID, online or not. Off when `Addban` is 0.                                         |
 | `!banip`        | `!banip <ip> time=<time> [reason=]`        | `d` (Ban)       | Ban an IP address. Time in minutes (supports suffixes: h/d/w/mo), 0 = permanent.              |
 | `!kick`         | `!kick <target> [reason=]`                 | `c` (Kick)      | Kick a connected player from the server.                                                      |
 | `!slay`         | `!slay <target>`                           | `f` (Slay)      | Slay a player. Supports multi-target selectors (@all, @t, @ct, etc.).                         |
@@ -16,7 +16,7 @@
 | `!ungag`        | `!ungag <target>`                          | `j` (Chat)      | Ungag a player.                                                                               |
 | `!silence`      | `!silence <target> [time=] [reason=]`      | `j` (Chat)      | Silence a player (mute + gag). Time in minutes (supports suffixes: h/d/w/mo), 0 = permanent.  |
 | `!unsilence`    | `!unsilence <target>`                      | `j` (Chat)      | Unsilence a player (unmute + ungag).                                                          |
-| `!comms`        | `!comms [target]`                          | `j` (Chat)      | Show comm restriction status for a player (defaults to self).                                 |
+| `!comms`        | `!comms [target]`                          | open            | Show your comm restrictions, or another player's with `!listcomms` access.                    |
 | `!listbans`     | `!listbans <target\|steamid>`              | `d` (Ban)       | Last 10 bans for a player, online or by SteamID.                                              |
 | `!listcomms`    | `!listcomms <target\|steamid>`             | `j` (Chat)      | Last 10 comm blocks for a player, online or by SteamID.                                       |
 | `!admin`        | `!admin`                                   | `b` (Generic)   | SourceMod-style admin menu with every admin tool you can use. Needs mm-cs2menus.              |
@@ -67,7 +67,9 @@ Override names are case-insensitive and work with or without the `mm_`/`sm_` pre
 
 Commands that act on a player need strictly higher immunity than the target, unless its immunity is 0. Root, console and self-targeting bypass it. `HasHigherImmunity` in the API answers by the same rule.
 
-Comm blocks follow the `Comms` section, SourceComms' `CommsConfig`. `DefaultMinutes` fills a missing time, `MaxMinutes` caps it, and lifting a block needs at least the immunity of whoever placed it. The `n` flag bypasses both limits.
+A permanent ban (time 0) also needs access to `!unban`, as in SourceMod and SourceBans++.
+
+Comm blocks follow the `Comms` section, SourceComms' `CommsConfig`. `DefaultMinutes` fills a missing time, `MaxMinutes` caps it, and lifting a block needs at least the immunity of whoever placed it. The `n` flag bypasses both limits. A block the player already has is not replaced, lift it first to change it.
 
 ## Console / RCON Commands
 
@@ -113,5 +115,7 @@ Time values for ban/mute/gag commands support optional suffixes:
 | `d`      | Days              | `7d` = 7 days      |
 | `w`      | Weeks             | `2w` = 2 weeks     |
 | `mo`     | Months (30 days)  | `1mo` = 30 days    |
+
+`time=session` (mute, gag and silence only) ends the block when the player leaves.
 
 Values too large to store are rejected, and only a bare `0` is permanent (`0h` is refused).

@@ -61,9 +61,6 @@ public:
 	// Load this player's stored pick. Call once they have a SteamID.
 	void LoadPlayerPref(int slot, uint64_t steamid64);
 
-	// Apply a pick read back from the DB. Public only for the LoadPlayerPref callback.
-	void ApplyLoadedPref(int slot, const char *tagId, bool disabled);
-
 	// Push the resolved tag to the scoreboard. No-op unless LeaderboardTags is on.
 	void UpdateClanTag(int slot);
 
@@ -78,15 +75,16 @@ public:
 
 	void OnClientDisconnect(int slot);
 
+	// Create the prefs table when missing. Call once the DB is connected.
+	void EnsureSchema();
+
+private:
+	void ApplyLoadedPref(int slot, const char *tagId, bool disabled);
 	// Put the pre-override clan symbol back, see m_originalClan.
 	void RestoreClan(int slot);
 	// UpdateClanTag without the scoreboard refresh.
 	void ApplyClanTag(int slot);
 
-	// Create the prefs table when missing. Call once the DB is connected.
-	void EnsureSchema();
-
-private:
 	bool PlayerMatches(int slot, const TagDef &tag) const;
 	void SavePlayerPref(int slot);
 

@@ -19,7 +19,7 @@
 static bool SlotIsHuman(int slot)
 {
 	PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-	return p && p->connected && !p->fakePlayer;
+	return p && !p->fakePlayer;
 }
 
 static bool SlotIsAdmin(int slot)
@@ -46,7 +46,6 @@ static mmu::ChatPrinter &Printer()
 }
 
 MMU_PRINT_SLOT_FN(CS2A_PrintToClient, Printer().ClientConsoleV(slot, fmt, args))
-MMU_PRINT_SLOT_FN(CS2A_PrintToChat, Printer().ChatToSlotV(slot, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_ReplyToCommand, Printer().ReplyV(slot, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_PrintToClientT, Printer().ClientConsoleTV(slot, fmt, args))
 MMU_PRINT_SLOT_FN(CS2A_PrintToChatT, Printer().ChatToSlotTV(slot, fmt, args))
@@ -75,12 +74,7 @@ void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 // The server console (slot -1) always prints.
 static bool CallerStillThere(int callerSlot, uint64_t callerSteamid64)
 {
-	if (callerSlot < 0)
-	{
-		return true;
-	}
-	PlayerInfo *caller = g_CS2APlayerManager.Get(callerSlot);
-	return caller && caller->steamid64 == callerSteamid64;
+	return callerSlot < 0 || g_CS2APlayerManager.GetHeldBy(callerSlot, callerSteamid64);
 }
 
 void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void()> header, std::function<void(ISQLResult *row)> row,
@@ -120,4 +114,13 @@ void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<vo
 								 none();
 							 }
 						 });
+}
+
+const char *CS2A_HistoryStatus(const char *removeType, int length, long long ends)
+{
+	if (removeType && *removeType)
+	{
+		return removeType;
+	}
+	return length != 0 && ends <= static_cast<long long>(std::time(nullptr)) ? "E" : " ";
 }

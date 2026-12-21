@@ -38,6 +38,28 @@ static std::string AmbiguousMaps(int slot, const std::string &input, const std::
 	return error;
 }
 
+// The exact match when there is one, else every partial one.
+template<typename T, typename Exact, typename Partial>
+static std::vector<T> MatchNames(const std::vector<T> &items, Exact exact, Partial partial)
+{
+	for (const T &item : items)
+	{
+		if (exact(item))
+		{
+			return {item};
+		}
+	}
+	std::vector<T> matches;
+	for (const T &item : items)
+	{
+		if (partial(item))
+		{
+			matches.push_back(item);
+		}
+	}
+	return matches;
+}
+
 // Scan <gamedir>/maps for *.vpk map files.
 // These are not necessarily in the maplist but can still be changed to via ChangeLevel,
 // so we keep them for the same partial-name matching.
@@ -87,24 +109,10 @@ void CS2AMapManager::ScanLocalMaps()
 
 std::string CS2AMapManager::MatchLocalMap(int slot, const std::string &input, std::string &error) const
 {
-	std::string search = str::ToLower(input);
-
-	for (const std::string &name : m_localMaps)
-	{
-		if (str::ToLower(name) == search)
-		{
-			return name;
-		}
-	}
-
-	std::vector<std::string> matches;
-	for (const std::string &name : m_localMaps)
-	{
-		if (str::ToLower(name).find(search) != std::string::npos)
-		{
-			matches.push_back(name);
-		}
-	}
+	const std::string search = str::ToLower(input);
+	std::vector<std::string> matches = MatchNames(
+		m_localMaps, [&search](const std::string &name) { return str::ToLower(name) == search; },
+		[&search](const std::string &name) { return str::ToLower(name).find(search) != std::string::npos; });
 
 	if (matches.size() == 1)
 	{
@@ -218,35 +226,18 @@ bool CS2AMapManager::FindMap(int slot, const std::string &input, MapEntry &out, 
 		return false;
 	}
 
-	std::string search = str::ToLower(input);
-	std::vector<MapEntry> maps = Maps();
-
-	for (const auto &entry : maps)
-	{
-		if (str::ToLower(entry.mapName) == search || str::ToLower(entry.displayName) == search)
+	const std::string search = str::ToLower(input);
+	std::vector<MapEntry> matches = MatchNames(
+		Maps(),
+		[&](const MapEntry &entry)
 		{
-			out = entry;
-			return true;
-		}
-	}
-
-	for (const auto &entry : maps)
-	{
-		if (entry.isWorkshop && entry.workshopId == input)
+			return str::ToLower(entry.mapName) == search || str::ToLower(entry.displayName) == search
+				   || (entry.isWorkshop && entry.workshopId == input);
+		},
+		[&search](const MapEntry &entry)
 		{
-			out = entry;
-			return true;
-		}
-	}
-
-	std::vector<MapEntry> matches;
-	for (auto &entry : maps)
-	{
-		if (str::ToLower(entry.mapName).find(search) != std::string::npos || str::ToLower(entry.displayName).find(search) != std::string::npos)
-		{
-			matches.push_back(std::move(entry));
-		}
-	}
+			return str::ToLower(entry.mapName).find(search) != std::string::npos || str::ToLower(entry.displayName).find(search) != std::string::npos;
+		});
 
 	if (matches.size() == 1)
 	{

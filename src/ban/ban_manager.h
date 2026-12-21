@@ -2,6 +2,7 @@
 #define _INCLUDE_CS2A_BAN_MANAGER_H_
 
 #include "src/common.h"
+#include "src/utils/pending_store.h"
 #include <string>
 #include <functional>
 #include <vector>
@@ -32,11 +33,16 @@ public:
 	// Ban by IP address. Returns false when there is no database to write to or a forward blocked it.
 	bool BanIP(const char *ip, int time, const char *reason, int adminSlot);
 
-	// Unban by SteamID. Returns false when there is no database to write to.
-	bool Unban(const char *authid, int adminSlot);
+	enum class UnbanResult
+	{
+		NoDatabase,
+		NotBanned,
+		Unbanned,
+	};
 
-	// Unban by IP. Returns false when there is no database to write to.
-	bool UnbanIP(const char *ip, int adminSlot);
+	// `done` runs once the database said whether there is an active ban, at once while it is unreachable.
+	void Unban(const std::string &authid, int adminSlot, std::function<void(UnbanResult)> done);
+	void UnbanIP(const std::string &ip, int adminSlot, std::function<void(UnbanResult)> done);
 
 	// Returns false when the target is gone or a forward blocked it.
 	bool KickPlayer(int targetSlot, int adminSlot, const char *reason);
@@ -53,6 +59,9 @@ public:
 	// Display ban history for a player ingame (!listbans)
 	void ListBans(int callerSlot, const char *authid);
 
+	// A SourceBans submission. Dropped while the database is unreachable.
+	void SubmitReport(int reporterSlot, int targetSlot, const std::string &reason);
+
 	// Rebuilds a pending ban from its queue note, null for other notes.
 	std::function<void()> RestorePending(const std::string &note);
 
@@ -64,7 +73,6 @@ private:
 	// so a ban holds while the DB is down or its row is still in the offline queue.
 	struct PendingBan
 	{
-		uint64_t id = 0;
 		// "Y:Z", empty for an IP ban.
 		std::string authSuffix;
 		// Empty for a SteamID ban.
@@ -74,11 +82,16 @@ private:
 		std::string reason;
 	};
 
-	// Returns the callback that drops it once written.
-	std::function<void()> TrackPending(PendingBan ban);
+	static bool ParseBanNote(const std::string &note, PendingBan &out);
 
-	std::vector<PendingBan> m_pendingBans;
-	uint64_t m_nextPendingId = 1;
+	// Drops pending and queued bans `matches` picks, so a queued insert retried later cannot bring one back.
+	void ForgetPending(const std::function<bool(const PendingBan &)> &matches);
+
+	// Unban and UnbanIP. `where` picks the target's rows.
+	void Lift(const std::string &target, const std::string &where, std::function<bool(const PendingBan &)> matches, std::string note, bool ip,
+			  int adminSlot, std::function<void(UnbanResult)> done);
+
+	PendingStore<PendingBan> m_pendingBans;
 	// VerifyBan answers held for RunFrame.
 	std::vector<std::function<void()>> m_dueAnswers;
 };

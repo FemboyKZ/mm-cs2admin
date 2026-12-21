@@ -4,7 +4,7 @@
 
 Metamod Admin plugin for CS2 with SM style configuration and SB++ support.
 
-Shared maplist with [cs2-rockthevote](https://github.com/FemboyKZ/cs2-rockthevote).
+Shared maplist with [mm-cs2rockthevote](https://github.com/FemboyKZ/mm-cs2rockthevote).
 
 ## API
 
@@ -27,6 +27,8 @@ if (admin && admin->HasFlag(slot, CS2ADMIN_FLAG_BAN))
 ICS2AdminForwards *fwd = (ICS2AdminForwards *)g_SMAPI->MetaFactory(
     CS2ADMIN_FORWARDS_INTERFACE, nullptr, nullptr);
 ```
+
+Forwards for bans, kicks, slays, comm blocks and map changes can block the action, the rest only notify.
 
 ## Installation
 
@@ -53,12 +55,16 @@ ICS2AdminForwards *fwd = (ICS2AdminForwards *)g_SMAPI->MetaFactory(
 5. Create a new file called `maplist.txt` or rename the bundled `maplist.example.txt` file to it, then add your maps to the file.
    Not needed when mm-cs2rockthevote uses the CS2KZ API pool (`KzApiMaplist`).
 
-The cs2admin plugin mirrors SourceMod's Admin configuration structure completely.
-This means the following articles are valid here too:
+The cs2admin plugin reads SourceMod's admin configuration files, so the following articles are valid here too:
 
 - [Adding Admins](<https://wiki.alliedmods.net/Adding_Admins_(SourceMod)>)
 - [Adding Groups](<https://wiki.alliedmods.net/Adding_Groups_(SourceMod)>)
 - [Overriding Commands](<https://wiki.alliedmods.net/Overriding_Command_Access_(SourceMod)>)
+
+Where it differs from SourceMod:
+
+- Targeting needs strictly higher immunity than the target, SourceMod's default allows equal. Lifting a comm block needs at least the immunity of whoever placed it.
+- Group immunity (`groups_immune`) is not read.
 
 ## Usage
 

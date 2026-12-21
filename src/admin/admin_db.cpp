@@ -77,20 +77,11 @@ void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onC
 
 									 if (!group.name.empty())
 									 {
-										 // Merge with existing group
-										 auto existing = m_loadingGroups.find(group.name);
-										 if (existing != m_loadingGroups.end())
+										 auto [it, inserted] = m_loadingGroups.emplace(group.name, group);
+										 if (!inserted)
 										 {
-											 existing->second.flags |= group.flags;
-											 if (group.immunity > existing->second.immunity)
-											 {
-												 existing->second.immunity = group.immunity;
-											 }
-											 existing->second.id = group.id;
-										 }
-										 else
-										 {
-											 m_loadingGroups[group.name] = group;
+											 MergeInto(it->second, group);
+											 it->second.id = group.id;
 										 }
 										 m_loadingGroupIdToName[group.id] = group.name;
 										 count++;
@@ -204,11 +195,11 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 							"FROM %s_admins AS a",
 							prefix.c_str());
 	}
-	else if (g_CS2AConfig.general.serverId == -1)
+	else
 	{
 		std::string ipStr;
 		int hostport = 0;
-		if (!CS2A_GetServerAddress(ipStr, hostport))
+		if (g_CS2AConfig.general.serverId == -1 && !CS2A_GetServerAddress(ipStr, hostport))
 		{
 			MMU_LOG_WARN("Cannot load admins by IP: hostip/hostport cvars not available.\n");
 			m_loadingDbFailed = true;
@@ -218,30 +209,16 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 			}
 			return;
 		}
-		const std::string escapedIP = g_CS2ADatabase.Escape(ipStr.c_str());
+		const std::string sid = CS2A_ServerIdSql();
 
 		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
 							"FROM %s_admins_servers_groups AS asg "
 							"LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
-							"WHERE (server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1) "
-							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups "
-							"WHERE server_id = (SELECT sid FROM %s_servers WHERE ip = '%s' AND port = '%d' LIMIT 1))) "
+							"WHERE (server_id = %s "
+							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups WHERE server_id = %s)) "
 							"%s"
 							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
-							prefix.c_str(), prefix.c_str(), prefix.c_str(), escapedIP.c_str(), hostport, prefix.c_str(), prefix.c_str(),
-							escapedIP.c_str(), hostport,
-							g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
-	}
-	else
-	{
-		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
-							"FROM %s_admins_servers_groups AS asg "
-							"LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
-							"WHERE (server_id = %d "
-							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups WHERE server_id = %d)) "
-							"%s"
-							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
-							prefix.c_str(), prefix.c_str(), g_CS2AConfig.general.serverId, prefix.c_str(), g_CS2AConfig.general.serverId,
+							prefix.c_str(), prefix.c_str(), sid.c_str(), prefix.c_str(), sid.c_str(),
 							g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
 	}
 
@@ -280,27 +257,11 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 
 									 if (!entry.identity.empty())
 									 {
-										 // If there's already a DB entry for this identity (e.g., multiple group assignments), merge flags additively
-										 auto existing = m_loadingDbAdmins.find(entry.identity);
-										 if (existing != m_loadingDbAdmins.end())
+										 // One row per group assignment.
+										 auto [it, inserted] = m_loadingDbAdmins.emplace(entry.identity, entry);
+										 if (!inserted)
 										 {
-											 existing->second.flags |= entry.flags;
-											 if (existing->second.password.empty())
-											 {
-												 existing->second.password = entry.password;
-											 }
-											 if (entry.immunity > existing->second.immunity)
-											 {
-												 existing->second.immunity = entry.immunity;
-											 }
-											 for (const std::string &groupName : entry.groups)
-											 {
-												 AddGroup(existing->second.groups, groupName);
-											 }
-										 }
-										 else
-										 {
-											 m_loadingDbAdmins[entry.identity] = entry;
+											 MergeInto(it->second, entry);
 										 }
 									 }
 								 });
@@ -321,10 +282,14 @@ void CS2AAdminManager::LoadDatabaseAdmins(uint32_t generation, std::function<voi
 			MMU_LOG_WARN("Admin reload could not read the database, keeping the admins already loaded.\n");
 			UseLastGoodDbData();
 		}
-		// Before the commit merges the flat files in, the backup is DB data only.
-		else if (g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsConnected())
+		else
 		{
-			SaveBackup();
+			m_haveDbData = true;
+			// Before the commit merges the flat files in, the backup is DB data only.
+			if (g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsConnected())
+			{
+				SaveBackup();
+			}
 		}
 		ApplyLoadedData();
 		if (onComplete)

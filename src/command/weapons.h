@@ -9,12 +9,14 @@ struct WeaponEntry
 	const char *classname;
 	const char *display;
 	const char *category;
+	// 0 primary, 1 pistol, -1 anything else.
+	int gearSlot;
 };
 
 extern const WeaponEntry kWeapons[];
 extern const int kWeaponCount;
 
-// 0 primary, 1 pistol, -1 anything else.
+// The entry's gearSlot, -1 for a classname not in the table.
 int WeaponGearSlot(const char *classname);
 
 #endif // _INCLUDE_CS2A_WEAPONS_H_

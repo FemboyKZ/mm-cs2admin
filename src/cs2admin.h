@@ -86,7 +86,7 @@ public:
 	void ReloadAll(bool byAdmin);
 
 private:
-	// allowAutoAdd inserts the row when none matches (AutoAddServer).
+	// Logs this server's sid, and with allowAutoAdd (AutoAddServer) adds the row when none matches.
 	void LookupServerID(bool allowAutoAdd);
 	void AddServerRow(const std::string &ip, int port);
 	void ReloadConfig(bool byAdmin);
@@ -98,9 +98,14 @@ private:
 	void OnClientAuthorized(int slot);
 	// mm_maps steps aside while mm-cs2rockthevote is loaded.
 	void RefreshRtv(PluginId unloading = 0);
+	// Re-run the ban and comm checks for everyone already on the server.
+	// Needed after a config reload and whenever the database becomes reachable again,
+	// since players who connected while it was down were never checked.
+	void RecheckConnectedPlayers();
 
 	bool m_bLateLoaded = false;
 	bool m_bConfigLoaded = false;
+	bool m_bAllPluginsLoaded = false;
 
 	// On a normal load the startup path already reloads admins, and the first level init lands right on top of it.
 	// Only later level inits are real map changes.
@@ -127,11 +132,6 @@ private:
 };
 
 extern CS2APlugin g_ThisPlugin;
-
-// Re-run the ban and comm checks for everyone already on the server.
-// Needed after a config reload and whenever the database becomes reachable again,
-// since players who connected while it was down were never checked.
-void CS2A_RecheckConnectedPlayers();
 
 PLUGIN_GLOBALVARS();
 

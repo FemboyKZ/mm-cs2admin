@@ -22,11 +22,15 @@ std::string CS2A_Translate(int slot, const char *phrase)
 
 std::string CS2A_Format(int slot, const char *phrase, ...)
 {
-	std::string tmpl = CS2A_Translate(slot, phrase);
-	char buffer[512];
+	const std::string tmpl = CS2A_Translate(slot, phrase);
 	va_list args;
 	va_start(args, phrase);
-	vsnprintf(buffer, sizeof(buffer), tmpl.c_str(), args);
+	va_list sizing;
+	va_copy(sizing, args);
+	const int length = vsnprintf(nullptr, 0, tmpl.c_str(), sizing);
+	va_end(sizing);
+	std::string out(length > 0 ? length : 0, '\0');
+	vsnprintf(out.data(), out.size() + 1, tmpl.c_str(), args);
 	va_end(args);
-	return buffer;
+	return out;
 }

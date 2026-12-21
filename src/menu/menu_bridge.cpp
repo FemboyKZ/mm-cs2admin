@@ -1,6 +1,5 @@
 #include "menu_bridge.h"
 #include "utils/log.h"
-#include "src/config/config.h"
 
 #include <memory>
 

@@ -620,8 +620,7 @@ void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
 												  {
 													  // The slot may have been recycled by another player while the query was in flight,
 													  // so confirm it still holds the one we asked about.
-													  PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-													  if (player && player->steamid64 == steamid64)
+													  if (g_CS2APlayerManager.GetHeldBy(slot, steamid64))
 													  {
 														  g_CS2ATagManager.ApplyLoadedPref(slot, rs->GetString(0), rs->GetInt(1) != 0);
 													  }

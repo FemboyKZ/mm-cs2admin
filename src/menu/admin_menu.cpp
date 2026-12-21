@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 // Menu flows (only reachable when mm-cs2menus is loaded).
 //
@@ -34,16 +35,12 @@ namespace menuflow
 		size_t pos = 0;
 		while (pos <= raw.size())
 		{
-			size_t comma = raw.find(',', pos);
-			std::string tok = (comma == std::string::npos) ? raw.substr(pos) : raw.substr(pos, comma - pos);
-
-			size_t b = tok.find_first_not_of(" \t");
-			size_t e = tok.find_last_not_of(" \t");
-			if (b != std::string::npos)
+			const size_t comma = raw.find(',', pos);
+			const std::string tok = str::Trim(raw.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+			if (!tok.empty())
 			{
-				out.push_back(tok.substr(b, e - b + 1));
+				out.push_back(tok);
 			}
-
 			if (comma == std::string::npos)
 			{
 				break;
@@ -144,14 +141,23 @@ namespace menuflow
 		return items;
 	}
 
-	// Duration menu items, labelled via CS2A_FormatDuration, info = the minutes value.
-	std::vector<AdminMenuItem> BuildDurationItems(int slot)
+	// Duration menu items, labelled via CS2A_FormatDuration, info = the minutes value or "session".
+	// A ban gets no session entry, and no permanent one for an admin who may not unban.
+	std::vector<AdminMenuItem> BuildDurationItems(int slot, bool ban)
 	{
 		std::vector<AdminMenuItem> items;
 		for (const std::string &tok : SplitCsv(g_CS2AConfig.menu.durations))
 		{
+			if (str::ToLower(tok) == "session")
+			{
+				if (!ban)
+				{
+					items.push_back({CS2A_Translate(slot, "session"), "session", false});
+				}
+				continue;
+			}
 			int mins = CS2A_ParseDuration(tok.c_str());
-			if (mins < 0)
+			if (mins < 0 || (ban && mins == 0 && !g_CS2ACommandSystem.CanBanPermanently(slot)))
 			{
 				continue;
 			}
@@ -193,12 +199,22 @@ namespace menuflow
 	// minutes is "" for an untimed action.
 	using PunishFn = std::function<void(int slot, const std::string &minutes, const std::string &reason)>;
 
+	PunishFn DispatchPunish(const std::string &cmd, const std::string &target)
+	{
+		return [cmd, target](int s, const std::string &minutes, const std::string &reason)
+		{
+			mmu::Args args;
+			args.Set(cmd == "addban" ? "steamid" : "player", target).Set("time", minutes).Set("reason", reason);
+			g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s);
+		};
+	}
+
 	// Duration when timed, Reason and a confirm row, on top of the menu before it.
 	// "Other" takes the reason from the admin's next chat line, the form hidden meanwhile and back on "cancel".
 	// `verb` is the action's phrase key, translated here for the title and the confirm row.
 	void ShowPunishForm(int slot, const std::string &verb, const std::string &name, bool timed, PunishFn apply)
 	{
-		std::vector<AdminMenuItem> durations = timed ? BuildDurationItems(slot) : std::vector<AdminMenuItem>();
+		std::vector<AdminMenuItem> durations = timed ? BuildDurationItems(slot, verb == "Ban") : std::vector<AdminMenuItem>();
 		if (timed && durations.empty())
 		{
 			CS2A_ReplyToCommandT(slot, "No menu durations configured. Check Menu > Durations in core.cfg\n");
@@ -231,8 +247,14 @@ namespace menuflow
 			slot, title.c_str(), fields, confirm.c_str(),
 			[timed, durations, reasons, apply](int s, const std::vector<int> &values)
 			{
-				const std::string minutes = timed ? durations[values[0]].info : std::string();
+				const int duration = timed ? values[0] : 0;
 				const int choice = values.back();
+				if (duration < 0 || (timed && duration >= static_cast<int>(durations.size())) || choice < 0
+					|| choice >= static_cast<int>(reasons.size()))
+				{
+					return;
+				}
+				const std::string minutes = timed ? durations[duration].info : std::string();
 				if (choice < static_cast<int>(reasons.size()) - 1)
 				{
 					g_AdminMenus.CancelMenu(s);
@@ -270,18 +292,8 @@ namespace menuflow
 		options.push = push;
 		options.rebuild = [cmd, verb, timed, push](int s) { StartPunishFlow(s, cmd, verb, timed, push); };
 		g_AdminMenus.ShowMenu(
-			slot, pickTitle.c_str(), players,
-			[cmd, verb, timed, players](int s, int item, const std::string &target)
-			{
-				ShowPunishForm(s, verb, players[item].text, timed,
-							   [cmd, target](int s2, const std::string &minutes, const std::string &reason)
-							   {
-								   mmu::Args args;
-								   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-								   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s2);
-							   });
-			},
-			options);
+			slot, pickTitle.c_str(), players, [cmd, verb, timed, players](int s, int item, const std::string &target)
+			{ ShowPunishForm(s, verb, players[item].text, timed, DispatchPunish(cmd, target)); }, options);
 	}
 
 	// recently disconnected -> duration and reason -> !addban <steamid64> time=<minutes> reason=<reason>
@@ -314,18 +326,8 @@ namespace menuflow
 		options.push = push;
 		options.rebuild = [push](int s) { StartOfflineBanFlow(s, push); };
 		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items,
-			[items](int s, int item, const std::string &steamid)
-			{
-				ShowPunishForm(s, "Ban", items[item].text, true,
-							   [steamid](int s2, const std::string &minutes, const std::string &reason)
-							   {
-								   mmu::Args args;
-								   args.Set("steamid", steamid).Set("time", minutes).Set("reason", reason);
-								   g_CS2ACommandSystem.DispatchConsoleCommand("addban", args, s2);
-							   });
-			},
-			options);
+			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items, [items](int s, int item, const std::string &steamid)
+			{ ShowPunishForm(s, "Ban", items[item].text, true, DispatchPunish("addban", steamid)); }, options);
 	}
 
 	// player -> !<cmd> <target>
@@ -349,29 +351,37 @@ namespace menuflow
 			{ g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s); }, options);
 	}
 
-	// map list -> !map <mapname|workshopid|url>
-	void StartMapFlow(int slot, bool push)
+	void DispatchMap(int slot, const std::string &map)
 	{
-		auto changeMap = [](int s, const std::string &mapArg)
-		{ g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", mapArg), s); };
+		g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", map), slot);
+	}
 
-		// ShutdownRtv drops the callback.
-		ICS2RTV *rtv = CS2AMapManager::Rtv();
-		if (rtv
-			&& rtv->ShowMapMenu(g_PLID, slot, CS2A_Translate(slot, "Change Map").c_str(), push,
-								[changeMap](int s, const char *map) { changeMap(s, map); }))
-		{
-			return;
-		}
-
+	// info = what !map takes for it.
+	std::vector<AdminMenuItem> MapItems(const std::vector<MapEntry> &maps)
+	{
 		std::vector<AdminMenuItem> items;
-		for (const MapEntry &m : g_CS2AMapManager.GetSortedMaps())
+		for (const MapEntry &m : maps)
 		{
 			AdminMenuItem item;
 			item.text = m.Label();
 			item.info = (m.isWorkshop && !m.workshopId.empty()) ? m.workshopId : m.mapName;
 			items.push_back(std::move(item));
 		}
+		return items;
+	}
+
+	// map list -> !map <mapname|workshopid|url>
+	void StartMapFlow(int slot, bool push)
+	{
+		// ShutdownRtv drops the callback.
+		ICS2RTV *rtv = CS2AMapManager::Rtv();
+		if (rtv
+			&& rtv->ShowMapMenu(g_PLID, slot, CS2A_Translate(slot, "Change Map").c_str(), push, [](int s, const char *map) { DispatchMap(s, map); }))
+		{
+			return;
+		}
+
+		std::vector<AdminMenuItem> items = MapItems(g_CS2AMapManager.GetSortedMaps());
 		if (items.empty())
 		{
 			CS2A_ReplyToCommandT(slot, g_CS2AMapManager.NoMapsPhrase());
@@ -383,8 +393,7 @@ namespace menuflow
 		options.mapList = true;
 		options.rebuild = [push](int s) { StartMapFlow(s, push); };
 		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Change Map").c_str(), items, [changeMap](int s, int, const std::string &mapArg) { changeMap(s, mapArg); },
-			options);
+			slot, CS2A_Translate(slot, "Change Map").c_str(), items, [](int s, int, const std::string &map) { DispatchMap(s, map); }, options);
 	}
 
 	// !map <partial name> with several matches -> !map <mapname|workshopid|url>
@@ -392,20 +401,11 @@ namespace menuflow
 	{
 		std::stable_sort(matches.begin(), matches.end(), [](const MapEntry &a, const MapEntry &b) { return mmu::MapNameLess(a.Label(), b.Label()); });
 
-		std::vector<AdminMenuItem> items;
-		for (const MapEntry &m : matches)
-		{
-			AdminMenuItem item;
-			item.text = m.Label();
-			item.info = (m.isWorkshop && !m.workshopId.empty()) ? m.workshopId : m.mapName;
-			items.push_back(std::move(item));
-		}
-
 		AdminMenuBridge::Options options;
 		options.mapList = true;
 		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Matching Maps").c_str(), items, [](int s, int, const std::string &mapArg)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", mapArg), s); }, options);
+			slot, CS2A_Translate(slot, "Matching Maps").c_str(), MapItems(matches), [](int s, int, const std::string &map) { DispatchMap(s, map); },
+			options);
 	}
 
 	// A section per category, kWeapons keeps each one contiguous.
@@ -463,6 +463,30 @@ namespace menuflow
 			[](int s, int, const std::string &target) { ShowWeaponPicker(s, target); }, options);
 	}
 
+	struct CommAction
+	{
+		const char *cmd;
+		const char *verb;
+		bool show;
+	};
+
+	std::vector<CommAction> CommActions(bool muted, bool gagged)
+	{
+		return {
+			{"mute", "Mute", !muted},
+			{"unmute", "Unmute", muted},
+			{"gag", "Gag", !gagged},
+			{"ungag", "Ungag", gagged},
+			{"silence", "Silence", !muted || !gagged},
+			{"unsilence", "Unsilence", muted && gagged},
+		};
+	}
+
+	bool IsTimed(const std::string &cmd)
+	{
+		return cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
+	}
+
 	// player -> applicable comm actions -> punish form, or the lift directly.
 	void StartCommsFlow(int slot, bool push = false)
 	{
@@ -486,26 +510,8 @@ namespace menuflow
 					CS2A_ReplyToCommandT(s, "No valid targets online.\n");
 					return;
 				}
-				const bool muted = p->mute.active;
-				const bool gagged = p->gag.active;
-
-				struct Action
-				{
-					const char *cmd;
-					const char *verb;
-					bool timed;
-					bool show;
-				};
-				const Action actions[] = {
-					{"mute", "Mute", true, !muted},
-					{"unmute", "Unmute", false, muted},
-					{"gag", "Gag", true, !gagged},
-					{"ungag", "Ungag", false, gagged},
-					{"silence", "Silence", true, !muted || !gagged},
-					{"unsilence", "Unsilence", false, muted && gagged},
-				};
 				std::vector<AdminMenuItem> items;
-				for (const Action &action : actions)
+				for (const CommAction &action : CommActions(p->mute.active, p->gag.active))
 				{
 					if (action.show && g_CS2ACommandSystem.CanRun(s, action.cmd))
 					{
@@ -525,18 +531,12 @@ namespace menuflow
 					s, (CS2A_Translate(s, "Gag / Mute") + ": " + name).c_str(), items,
 					[name, target](int s2, int, const std::string &cmd)
 					{
-						if (cmd != "mute" && cmd != "gag" && cmd != "silence")
+						if (!IsTimed(cmd))
 						{
 							g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s2);
 							return;
 						}
-						ShowPunishForm(s2, PunishVerb(cmd), name, true,
-									   [cmd, target](int s3, const std::string &minutes, const std::string &reason)
-									   {
-										   mmu::Args args;
-										   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-										   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s3);
-									   });
+						ShowPunishForm(s2, PunishVerb(cmd), name, true, DispatchPunish(cmd, target));
 					},
 					actionOptions);
 			},
@@ -558,8 +558,6 @@ namespace menuflow
 		const int team = controller ? controller->m_iTeamNum() : CS_TEAM_NONE;
 		const bool human = !p->fakePlayer && p->steamid64 != 0;
 		const bool self = targetSlot == slot;
-		const bool muted = p->mute.active;
-		const bool gagged = p->gag.active;
 		const std::string name = p->name;
 
 		struct Action
@@ -571,22 +569,22 @@ namespace menuflow
 		};
 
 		// Bans, kicks and comm blocks only reach real players, banning or kicking yourself is left out like in their lists.
-		const Action actions[] = {
+		std::vector<Action> actions = {
 			{"Punish", "Ban", "ban", human && !self},
 			{"Punish", "Kick", "kick", human && !self},
 			{"Punish", "Slay", "slay", team >= CS_TEAM_T && controller && controller->m_bPawnIsAlive()},
-			{"Chat", "Mute", "mute", human && !muted},
-			{"Chat", "Unmute", "unmute", human && muted},
-			{"Chat", "Gag", "gag", human && !gagged},
-			{"Chat", "Ungag", "ungag", human && gagged},
-			{"Chat", "Silence", "silence", human && (!muted || !gagged)},
-			{"Chat", "Unsilence", "unsilence", human && muted && gagged},
-			{"Items", "Give Weapon", "give", team >= CS_TEAM_T},
-			{"Items", "Strip Weapons", "strip", team >= CS_TEAM_T},
-			{"Info", "Who", "who", human},
-			{"Info", "Ban History", "listbans", human},
-			{"Info", "Comm History", "listcomms", human},
 		};
+		for (const CommAction &action : CommActions(p->mute.active, p->gag.active))
+		{
+			actions.push_back({"Chat", action.verb, action.cmd, human && action.show});
+		}
+		actions.insert(actions.end(), {
+										  {"Items", "Give Weapon", "give", team >= CS_TEAM_T},
+										  {"Items", "Strip Weapons", "strip", team >= CS_TEAM_T},
+										  {"Info", "Who", "who", human},
+										  {"Info", "Ban History", "listbans", human},
+										  {"Info", "Comm History", "listcomms", human},
+									  });
 		std::vector<AdminMenuItem> items;
 		for (const Action &action : actions)
 		{
@@ -614,16 +612,9 @@ namespace menuflow
 			slot, name.c_str(), items,
 			[target, name](int s, int, const std::string &cmd)
 			{
-				const bool timed = cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
-				if (timed || cmd == "kick")
+				if (IsTimed(cmd) || cmd == "kick")
 				{
-					ShowPunishForm(s, PunishVerb(cmd), name, timed,
-								   [cmd, target](int s2, const std::string &minutes, const std::string &reason)
-								   {
-									   mmu::Args args;
-									   args.Set("player", target).Set("time", minutes).Set("reason", reason);
-									   g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s2);
-								   });
+					ShowPunishForm(s, PunishVerb(cmd), name, IsTimed(cmd), DispatchPunish(cmd, target));
 					return;
 				}
 				if (cmd == "give")
@@ -718,7 +709,7 @@ namespace menuflow
 	void StartAdminMenu(int slot)
 	{
 		std::vector<AdminMenuItem> items;
-		for (int i = 0; i < static_cast<int>(sizeof(kAdminMenu) / sizeof(kAdminMenu[0])); i++)
+		for (int i = 0; i < static_cast<int>(std::size(kAdminMenu)); i++)
 		{
 			const AdminMenuEntry &entry = kAdminMenu[i];
 			// Offline bans can be switched off server-wide.
@@ -741,7 +732,15 @@ namespace menuflow
 		options.rebuild = &StartAdminMenu;
 		g_AdminMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Admin Menu").c_str(), items,
-			[](int s, int, const std::string &info) { kAdminMenu[atoi(info.c_str())].open(s); }, options);
+			[](int s, int, const std::string &info)
+			{
+				const int entry = atoi(info.c_str());
+				if (entry >= 0 && entry < static_cast<int>(std::size(kAdminMenu)))
+				{
+					kAdminMenu[entry].open(s);
+				}
+			},
+			options);
 	}
 
 	// True when slot is a real player and the menu plugin can render a picker.

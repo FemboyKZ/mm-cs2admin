@@ -91,7 +91,7 @@ void CS2ADiscord::SendEmbedMessage(const char *title, const char *description, i
 }
 
 void CS2ADiscord::NotifyAdminAction(const char *adminName, const char *action, const char *targetName, const char *reason, int durationMinutes,
-									uint64_t adminSteamid64, uint64_t targetSteamid64, const char *output)
+									uint64_t adminSteamid64, uint64_t targetSteamid64, const char *output, int color)
 {
 	if (!IsEnabled())
 	{
@@ -105,8 +105,7 @@ void CS2ADiscord::NotifyAdminAction(const char *adminName, const char *action, c
 
 	if (durationMinutes >= 0)
 	{
-		std::string dur = (durationMinutes == 0) ? "Permanent" : CS2A_FormatDuration(-1, durationMinutes);
-		desc += "**Duration:** ``" + dur + "``\n";
+		desc += "**Duration:** ``" + CS2A_FormatDuration(-1, durationMinutes) + "``\n";
 	}
 
 	if (reason && *reason)
@@ -135,22 +134,6 @@ void CS2ADiscord::NotifyAdminAction(const char *adminName, const char *action, c
 		desc += "**Output:**\n```\n" + capped + "\n```";
 	}
 
-	int color = 0xE74C3C; // red default
-
-	if (action)
-	{
-		std::string act(action);
-		if (act.find("Mute") != std::string::npos || act.find("Gag") != std::string::npos || act.find("Silence") != std::string::npos)
-		{
-			color = 0xE67E22; // orange
-		}
-		else if (act.find("Unmute") != std::string::npos || act.find("Ungag") != std::string::npos || act.find("Unsilence") != std::string::npos
-				 || act.find("Unban") != std::string::npos)
-		{
-			color = 0x2ECC71; // green
-		}
-	}
-
 	SendEmbedMessage("Admin Action", desc.c_str(), color, g_CS2AConfig.discord.footerText.c_str());
 }
 
@@ -170,15 +153,17 @@ CS2ADiscord::Subject CS2ADiscord::Capture(int adminSlot, int targetSlot)
 	return subject;
 }
 
-void CS2ADiscord::NotifyOnPlayer(const char *action, const Subject &subject, const char *reason, int durationMinutes)
+void CS2ADiscord::NotifyOnPlayer(const char *action, const Subject &subject, const char *reason, int durationMinutes, int color)
 {
-	NotifyAdminAction(subject.adminName.c_str(), action, subject.name.c_str(), reason, durationMinutes, subject.adminSteamid64, subject.steamid64);
+	NotifyAdminAction(subject.adminName.c_str(), action, subject.name.c_str(), reason, durationMinutes, subject.adminSteamid64, subject.steamid64,
+					  nullptr, color);
 }
 
-void CS2ADiscord::NotifyOnText(int adminSlot, const char *action, const char *target, const char *reason, int durationMinutes, const char *output)
+void CS2ADiscord::NotifyOnText(int adminSlot, const char *action, const char *target, const char *reason, int durationMinutes, const char *output,
+							   int color)
 {
 	Subject admin = Capture(adminSlot, -1);
-	NotifyAdminAction(admin.adminName.c_str(), action, target, reason, durationMinutes, admin.adminSteamid64, 0, output);
+	NotifyAdminAction(admin.adminName.c_str(), action, target, reason, durationMinutes, admin.adminSteamid64, 0, output, color);
 }
 
 void CS2ADiscord::NotifyReport(const char *reporterName, const char *targetName, const char *reason, uint64_t reporterSteamid64,

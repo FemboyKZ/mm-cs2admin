@@ -13,9 +13,9 @@ public:
 	void Init();
 	void Shutdown();
 
-	// Notify of an admin action
-	void NotifyAdminAction(const char *adminName, const char *action, const char *targetName, const char *reason = nullptr, int durationMinutes = -1,
-						   uint64_t adminSteamid64 = 0, uint64_t targetSteamid64 = 0, const char *output = nullptr);
+	static constexpr int kColorPunish = 0xE74C3C;
+	static constexpr int kColorRestrict = 0xE67E22;
+	static constexpr int kColorLift = 0x2ECC71;
 
 	// Who a notice is about and who did it.
 	// Read before the action runs, since a ban's kick resets the target's PlayerInfo, and the admin's too when they ban themselves.
@@ -31,11 +31,11 @@ public:
 
 	// Sent only once the action went through, so a forward that blocks it doesn't leave a notice for something that never happened.
 	// durationMinutes -1 leaves the duration line out.
-	void NotifyOnPlayer(const char *action, const Subject &subject, const char *reason = nullptr, int durationMinutes = -1);
+	void NotifyOnPlayer(const char *action, const Subject &subject, const char *reason = nullptr, int durationMinutes = -1, int color = kColorPunish);
 
 	// For a target that is not a live player, like a SteamID, an IP or a map.
 	void NotifyOnText(int adminSlot, const char *action, const char *target, const char *reason = nullptr, int durationMinutes = -1,
-					  const char *output = nullptr);
+					  const char *output = nullptr, int color = kColorPunish);
 
 	// Notify of a player report
 	void NotifyReport(const char *reporterName, const char *targetName, const char *reason, uint64_t reporterSteamid64 = 0,
@@ -44,6 +44,8 @@ public:
 	bool IsEnabled() const;
 
 private:
+	void NotifyAdminAction(const char *adminName, const char *action, const char *targetName, const char *reason, int durationMinutes,
+						   uint64_t adminSteamid64, uint64_t targetSteamid64, const char *output, int color);
 	void SendEmbedMessage(const char *title, const char *description, int color, const char *footer);
 };
 

@@ -19,6 +19,10 @@ public:
 	// A full queue drops the write and tells the admins, `onWritten` then never runs.
 	void Submit(const std::string &query, std::function<void()> onWritten = nullptr, std::string note = "");
 
+	// Drops the entries whose note `match` picks, like a queued ban its unban made moot.
+	// One already sent is dropped if it fails, instead of being sent again after the writes queued behind it.
+	void Cancel(const std::function<bool(const std::string &note)> &match);
+
 	// Re-send entries that are not already in flight.
 	// Called periodically from GameFrame and after a (re)connect.
 	void ProcessQueue();
@@ -47,6 +51,7 @@ private:
 		int attempts = 0;
 		// Sent and not answered yet.
 		bool inFlight = false;
+		bool cancelled = false;
 		std::function<void()> onWritten;
 	};
 
@@ -57,6 +62,8 @@ private:
 
 	std::vector<Entry> m_entries;
 	uint64_t m_nextId = 1;
+	// A restore can cancel entries mid-load, and saving then would write the file half read.
+	bool m_loading = false;
 };
 
 extern CS2AOfflineQueue g_CS2AOfflineQueue;

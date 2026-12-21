@@ -3,6 +3,7 @@
 
 #include "utils/sql.h"
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -58,20 +59,14 @@ public:
 	// Escape a string for safe SQL insertion. Also works while disconnected, for queries headed to the offline queue.
 	std::string Escape(const char *str);
 
-	// Generate SQL fragment matching a Steam authid by suffix (works in both MySQL and SQLite).
-	// Returns e.g.: "(authid LIKE 'STEAM_0:0:12345' OR authid LIKE 'STEAM_1:0:12345')"
-	static std::string AuthMatch(const char *column, const std::string &escapedSuffix)
-	{
-		return mmu::sql::AuthMatch(column, escapedSuffix);
-	}
+	// SQL matching `column` against a SteamID in either STEAM_0 or STEAM_1 form.
+	std::string MatchAuth(const char *column, uint64_t steamid64);
+	std::string MatchAuth(const char *column, const std::string &authid);
 
 	// Create database schema tables if they don't exist.
 	void CreateSchema();
 
 private:
-	// Build connection params from the loaded config.
-	mmu::sql::ConnectParams BuildParams() const;
-
 	mmu::sql::Connection m_conn;
 };
 
@@ -80,7 +75,7 @@ extern CS2ADatabase g_CS2ADatabase;
 // False when the hostip/hostport convars are missing.
 bool CS2A_GetServerAddress(std::string &ip, int &port);
 
-// The sid new rows carry, 0 while ServerId is -1 and not detected yet.
-int CS2A_RowServerId();
+// This server's sid as SQL. With ServerId -1 a lookup by address, run when the row is written, 0 when not listed.
+std::string CS2A_ServerIdSql();
 
 #endif // _INCLUDE_CS2A_DATABASE_H_

@@ -35,6 +35,8 @@
 #include <networksystem/inetworkmessages.h>
 #include <engine2/igameeventsystem.h>
 #include <filesystem/ifilesystem.h>
+#include <engine2/inetworkserverservice.h>
+#include <tier0/icvar.h>
 
 // Entity system global (declared extern in common.h)
 // Note: g_pSchemaSystem and g_pGameResourceServiceServer are already defined by the SDK's interfaces.lib
@@ -279,7 +281,7 @@ public:
 
 	void BanPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ABanManager.BanPlayer(targetSlot, timeMinutes, reason ? reason : "Banned", adminSlot);
+		g_CS2ABanManager.BanPlayer(targetSlot, timeMinutes, reason, adminSlot);
 	}
 
 	void KickPlayer(int targetSlot, int adminSlot, const char *reason) override
@@ -289,17 +291,17 @@ public:
 
 	void MutePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_MUTE, timeMinutes, reason ? reason : "Muted", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_MUTE, timeMinutes, reason, adminSlot);
 	}
 
 	void GagPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_GAG, timeMinutes, reason ? reason : "Gagged", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_GAG, timeMinutes, reason, adminSlot);
 	}
 
 	void SilencePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
 	{
-		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_SILENCE, timeMinutes, reason ? reason : "Silenced", adminSlot);
+		g_CS2ACommManager.BlockPlayer(targetSlot, COMM_SILENCE, timeMinutes, reason, adminSlot);
 	}
 
 	void UnmutePlayer(int targetSlot, int adminSlot) override
@@ -346,7 +348,7 @@ void *CS2APlugin::OnMetamodQuery(const char *iface, int *ret)
 	return nullptr;
 }
 
-void CS2A_RecheckConnectedPlayers()
+void CS2APlugin::RecheckConnectedPlayers()
 {
 	for (int i = 0; i < MAXPLAYERS; i++)
 	{
@@ -365,6 +367,7 @@ void CS2A_RecheckConnectedPlayers()
 
 void CS2APlugin::AllPluginsLoaded()
 {
+	m_bAllPluginsLoaded = true;
 	// Resolve the optional mm-cs2menus interface now that all plugins are up.
 	g_AdminMenus.Refresh();
 	RefreshRtv();
@@ -438,14 +441,9 @@ void CS2APlugin::OnDatabaseReady()
 	m_iReconnectAttempts = 0;
 	m_bReconnectGaveUp = false;
 
-	// Auto server ID (MySQL/SBPP only). Without it every new row carries sid 0.
 	if (g_CS2AConfig.general.serverId == -1 && g_CS2ADatabase.IsMySQL())
 	{
 		LookupServerID(g_CS2AConfig.general.autoAddServer != 0);
-	}
-	else if (g_CS2AConfig.general.serverId == -1)
-	{
-		g_CS2AConfig.general.serverId = 0;
 	}
 
 	g_CS2ATagManager.EnsureSchema();
@@ -459,7 +457,7 @@ void CS2APlugin::OnDatabaseReady()
 	g_CS2AAdminManager.ReloadAdmins();
 
 	// Anyone who connected while the DB was unreachable was never ban or comm checked.
-	CS2A_RecheckConnectedPlayers();
+	RecheckConnectedPlayers();
 }
 
 void CS2APlugin::ReloadAll(bool byAdmin)
@@ -473,18 +471,14 @@ void CS2APlugin::ReloadAll(bool byAdmin)
 		g_CS2AMapManager.ReloadRtvMaps();
 	}
 
-	// Reload admins (flat file + database)
-	g_CS2AAdminManager.ReloadAdmins();
-
-	// Tags first, then clan tags: a reload can drop a tag someone was wearing,
-	// and UpdateAllClanTags is what walks that back off the scoreboard.
+	// Tags before admins: the admin reload ends by re-applying every clan tag, which walks a dropped tag back off the scoreboard.
 	g_CS2ATagManager.LoadTags();
 	g_CS2AForeignPlugins.Refresh();
-	g_CS2ATagManager.UpdateAllClanTags();
+	g_CS2AAdminManager.ReloadAdmins();
 
 	if (byAdmin)
 	{
-		CS2A_RecheckConnectedPlayers();
+		RecheckConnectedPlayers();
 	}
 }
 
@@ -493,16 +487,10 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 	char path[512];
 	snprintf(path, sizeof(path), "%s/cfg/cs2admin/core.cfg", g_SMAPI->GetBaseDir());
 
-	// The server ID lookup only runs on connect, so an auto-detected one would otherwise be lost.
-	const int serverId = g_CS2AConfig.general.serverId;
 	if (!CS2A_LoadConfig(path, g_CS2AConfig))
 	{
 		MMU_LOG_WARN("Failed to reload config from %s, keeping the loaded one.\n", path);
 		return;
-	}
-	if (g_CS2AConfig.general.serverId == -1)
-	{
-		g_CS2AConfig.general.serverId = serverId;
 	}
 	MMU_LOG_INFO("Config reloaded from %s\n", path);
 
@@ -524,6 +512,12 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 		m_iReconnectAttempts = 0;
 		m_bReconnectGaveUp = false;
 		m_flNextReconnect = 0.0;
+
+		// A server added to the panel since connecting gets registered or logged now.
+		if (g_CS2AConfig.general.serverId == -1 && g_CS2ADatabase.IsConnected() && g_CS2ADatabase.IsMySQL())
+		{
+			LookupServerID(g_CS2AConfig.general.autoAddServer != 0);
+		}
 	}
 
 	if (!g_CS2ADatabase.IsInitialized())
@@ -540,6 +534,11 @@ void CS2APlugin::OnPluginLoad(PluginId /*id*/)
 	g_CS2AForeignPlugins.Refresh();
 	RefreshRtv();
 	g_CS2ADatabase.Refresh();
+	// sql_mm loaded after us.
+	if (m_bAllPluginsLoaded && m_bConfigLoaded && !g_CS2ADatabase.IsInitialized())
+	{
+		StartDatabase();
+	}
 }
 
 void CS2APlugin::OnPluginUnload(PluginId id)
@@ -585,8 +584,7 @@ void CS2APlugin::LookupServerID(bool allowAutoAdd)
 												  [&](ISQLResult *rs)
 												  {
 													  found = true;
-													  g_CS2AConfig.general.serverId = rs->GetInt(0);
-													  MMU_LOG_INFO("Auto-detected server ID: %d\n", g_CS2AConfig.general.serverId);
+													  MMU_LOG_INFO("Auto-detected server ID: %d\n", rs->GetInt(0));
 												  });
 							 if (found)
 							 {
@@ -599,8 +597,8 @@ void CS2APlugin::LookupServerID(bool allowAutoAdd)
 							 }
 							 else
 							 {
-								 MMU_LOG_WARN("Server not found in database (%s:%d). Using serverID=0.\n", ipStr.c_str(), hostport);
-								 g_CS2AConfig.general.serverId = 0;
+								 MMU_LOG_WARN("Server not found in database (%s:%d), new rows carry sid 0 until it is added.\n", ipStr.c_str(),
+											  hostport);
 							 }
 						 });
 }
@@ -670,27 +668,23 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 		return {KHook::Action::Ignore};
 	}
 
-	// Check for active bans
 	// On the SteamID the client claims: Steam may not have confirmed it yet, and a ban must not wait on that.
-	std::string playerIP = player->ip;
-	uint64_t steamid64 = player->steamid64;
-
-	g_CS2ABanManager.EnforceBan(slotIdx, steamid64, playerIP.c_str());
+	const uint64_t steamid64 = player->steamid64;
+	g_CS2ABanManager.EnforceBan(slotIdx, steamid64, player->ip.c_str());
 
 	// Not chained behind the ban result, so a gag lands as early as the DB allows.
 	// If the player turns out banned, the comm result is dropped once their slot is gone.
 	g_CS2ACommManager.VerifyComms(slotIdx, steamid64);
 
 	// Check ban/comm history to notify admins on connect
-	if (g_CS2AConfig.checker.printCheckOnConnect && g_CS2ADatabase.IsConnected())
+	if (g_CS2AConfig.checker.printCheckOnConnect)
 	{
-		g_CS2ABanManager.CheckHistory(steamid64, playerIP.c_str(),
+		g_CS2ABanManager.CheckHistory(steamid64, player->ip.c_str(),
 									  [slotIdx, steamid64](int banCount, int muteCount, int gagCount)
 									  {
 										  if (banCount > 0 || muteCount > 0 || gagCount > 0)
 										  {
-											  PlayerInfo *p = g_CS2APlayerManager.Get(slotIdx);
-											  if (p && p->steamid64 == steamid64)
+											  if (PlayerInfo *p = g_CS2APlayerManager.GetHeldBy(slotIdx, steamid64))
 											  {
 												  CS2A_ChatToAdminsT("Player \"%s\" (%s) has %d ban(s), %d mute(s), %d gag(s) on record.\n",
 																	 p->name.c_str(), p->authid.c_str(), banCount, muteCount, gagCount);
@@ -907,8 +901,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientSettingsChanged(IServerGameClients *,
 
 KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating, bool bFirstTick, bool bLastTick)
 {
-	CGlobalVars *globals = mmu::GetGameGlobals();
-	if (!globals)
+	if (!mmu::GetGameGlobals())
 	{
 		return {KHook::Action::Ignore};
 	}
@@ -993,8 +986,7 @@ void CS2APlugin::OnLateLoad()
 		g_pEntitySystem = GameEntitySystem();
 	}
 
-	CGlobalVars *globals = mmu::GetGameGlobals();
-	if (!globals)
+	if (!mmu::GetGameGlobals())
 	{
 		return;
 	}
@@ -1009,7 +1001,7 @@ void CS2APlugin::OnLateLoad()
 		}
 
 		// Hook_GameFrame authorizes the ones Steam has confirmed.
-		// The ban and comm checks need the DB, so they run from CS2A_RecheckConnectedPlayers once it is ready.
+		// The ban and comm checks need the DB, so they run from RecheckConnectedPlayers once it is ready.
 		// Their language was never queried either.
 		mmu::cvarquery::OnClientConnected(i, false);
 

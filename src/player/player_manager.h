@@ -51,6 +51,9 @@ public:
 
 	int FindSlotBySteamID64(uint64_t steamid64);
 
+	// The player in `slot` if it is still `steamid64`, for an answer that arrives after the slot may have changed hands.
+	PlayerInfo *GetHeldBy(int slot, uint64_t steamid64);
+
 	// Get admin's display name for announcements (returns "Console" for console)
 	std::string GetAdminName(int adminSlot);
 
@@ -63,7 +66,7 @@ public:
 	}
 
 private:
-	// Circular buffer of last 20 disconnected players
+	// The last 20, oldest first.
 	std::vector<DisconnectedPlayer> m_disconnected;
 	static const int MAX_DISCONNECTED = 20;
 };

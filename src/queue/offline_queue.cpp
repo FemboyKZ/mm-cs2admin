@@ -3,12 +3,12 @@
 #include "src/common.h"
 #include "src/db/database.h"
 #include "src/utils/print_utils.h"
+#include "src/utils/replace_file.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
 #include <fstream>
 #include <cstdio>
-#include <filesystem>
 
 CS2AOfflineQueue g_CS2AOfflineQueue;
 
@@ -76,7 +76,7 @@ void CS2AOfflineQueue::OnAnswer(uint64_t id, bool written)
 	{
 		return;
 	}
-	if (!written)
+	if (!written && !it->cancelled)
 	{
 		// ProcessQueue sends it again.
 		it->inFlight = false;
@@ -85,9 +85,29 @@ void CS2AOfflineQueue::OnAnswer(uint64_t id, bool written)
 	std::function<void()> onWritten = std::move(it->onWritten);
 	m_entries.erase(it);
 	SaveToFile();
-	if (onWritten)
+	if (written && onWritten)
 	{
 		onWritten();
+	}
+}
+
+void CS2AOfflineQueue::Cancel(const std::function<bool(const std::string &note)> &match)
+{
+	const size_t before = m_entries.size();
+	m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
+								   [&match](Entry &e)
+								   {
+									   if (e.note.empty() || !match(e.note))
+									   {
+										   return false;
+									   }
+									   e.cancelled = true;
+									   return !e.inFlight;
+								   }),
+					m_entries.end());
+	if (m_entries.size() != before && !m_loading)
+	{
+		SaveToFile();
 	}
 }
 
@@ -145,35 +165,18 @@ void CS2AOfflineQueue::ProcessQueue()
 
 void CS2AOfflineQueue::SaveToFile() const
 {
-	// Through a symlink to its target, which a server may keep on a volume that outlives it.
-	std::error_code ec;
-	const std::filesystem::path target = std::filesystem::weakly_canonical(QueuePath(), ec);
-	const std::string path = ec ? QueuePath() : target.string();
-	const std::string tmpPath = path + ".tmp";
-
-	{
-		std::ofstream file(tmpPath, std::ios::trunc);
-		for (const Entry &entry : m_entries)
-		{
-			if (!entry.note.empty())
-			{
-				file << QUEUE_NOTE << entry.note << "\n";
-			}
-			file << entry.query << "\n" << QUEUE_DELIMITER << "\n";
-		}
-		if (!file)
-		{
-			MMU_LOG_WARN("Could not write the offline queue to %s\n", tmpPath.c_str());
-			return;
-		}
-	}
-
-	// Via rename, so a crash mid-write can't leave a truncated journal.
-	std::filesystem::rename(tmpPath, path, ec);
-	if (ec)
-	{
-		MMU_LOG_WARN("Could not replace the offline queue %s\n", path.c_str());
-	}
+	CS2A_ReplaceFile(QueuePath(),
+					 [this](std::ostream &file)
+					 {
+						 for (const Entry &entry : m_entries)
+						 {
+							 if (!entry.note.empty())
+							 {
+								 file << QUEUE_NOTE << entry.note << "\n";
+							 }
+							 file << entry.query << "\n" << QUEUE_DELIMITER << "\n";
+						 }
+					 });
 }
 
 void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
@@ -187,6 +190,8 @@ void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 	std::string current;
 	std::string note;
 	std::string line;
+	size_t read = 0;
+	m_loading = true;
 	while (std::getline(file, line))
 	{
 		if (line == QUEUE_DELIMITER)
@@ -202,6 +207,7 @@ void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 					entry.onWritten = restore(note);
 				}
 				m_entries.push_back(std::move(entry));
+				read++;
 				current.clear();
 			}
 			note.clear();
@@ -218,6 +224,13 @@ void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 			}
 			current += line;
 		}
+	}
+
+	m_loading = false;
+	file.close();
+	if (m_entries.size() != read)
+	{
+		SaveToFile();
 	}
 
 	if (!m_entries.empty())

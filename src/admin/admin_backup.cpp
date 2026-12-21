@@ -1,10 +1,10 @@
 #include "admin_manager.h"
 #include "utils/log.h"
 #include "src/common.h"
+#include "src/utils/replace_file.h"
 
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -38,61 +38,40 @@ static std::string Field(const std::string &value)
 
 void CS2AAdminManager::SaveBackup() const
 {
-	std::string path = BackupPath();
-	std::string tmpPath = path + ".tmp";
+	CS2A_ReplaceFile(BackupPath(),
+					 [this](std::ostream &file)
+					 {
+						 for (const auto &[name, group] : m_loadingGroups)
+						 {
+							 file << "group\t" << Field(name) << "\t" << group.id << "\t" << FlagsToString(group.flags) << "\t" << group.immunity
+								  << "\n";
+							 for (const auto &[key, rule] : group.overrides)
+							 {
+								 file << "gover\t" << Field(name) << "\t" << Field(key) << "\t" << (rule == Command_Allow ? "allow" : "deny") << "\n";
+							 }
+						 }
 
-	{
-		std::ofstream file(tmpPath, std::ios::trunc);
-		if (!file.is_open())
-		{
-			MMU_LOG_WARN("Could not write admin backup to %s\n", tmpPath.c_str());
-			return;
-		}
+						 for (const auto &[key, flags] : m_loadingGlobalOverrides)
+						 {
+							 file << "over\t" << Field(key) << "\t" << FlagsToString(flags) << "\n";
+						 }
 
-		for (const auto &[name, group] : m_loadingGroups)
-		{
-			file << "group\t" << Field(name) << "\t" << group.id << "\t" << FlagsToString(group.flags) << "\t" << group.immunity << "\n";
-			for (const auto &[key, rule] : group.overrides)
-			{
-				file << "gover\t" << Field(name) << "\t" << Field(key) << "\t" << (rule == Command_Allow ? "allow" : "deny") << "\n";
-			}
-		}
-
-		for (const auto &[key, flags] : m_loadingGlobalOverrides)
-		{
-			file << "over\t" << Field(key) << "\t" << FlagsToString(flags) << "\n";
-		}
-
-		for (const auto &[identity, admin] : m_loadingDbAdmins)
-		{
-			// Kept out of the file, so such an admin has no rights while the database is down.
-			if (!admin.password.empty())
-			{
-				continue;
-			}
-			file << "admin\t" << Field(identity) << "\t" << admin.adminId << "\t" << FlagsToString(admin.flags) << "\t" << admin.immunity << "\t"
-				 << Field(admin.name);
-			for (const std::string &group : admin.groups)
-			{
-				file << "\t" << Field(group);
-			}
-			file << "\n";
-		}
-
-		if (!file)
-		{
-			MMU_LOG_WARN("Could not write admin backup to %s\n", tmpPath.c_str());
-			return;
-		}
-	}
-
-	// Via rename, so a crash mid-write can't leave a truncated backup.
-	std::error_code ec;
-	std::filesystem::rename(tmpPath, path, ec);
-	if (ec)
-	{
-		MMU_LOG_WARN("Could not replace admin backup %s\n", path.c_str());
-	}
+						 for (const auto &[identity, admin] : m_loadingDbAdmins)
+						 {
+							 // Kept out of the file, so such an admin has no rights while the database is down.
+							 if (!admin.password.empty())
+							 {
+								 continue;
+							 }
+							 file << "admin\t" << Field(identity) << "\t" << admin.adminId << "\t" << FlagsToString(admin.flags) << "\t"
+								  << admin.immunity << "\t" << Field(admin.name);
+							 for (const std::string &group : admin.groups)
+							 {
+								 file << "\t" << Field(group);
+							 }
+							 file << "\n";
+						 }
+					 });
 }
 
 bool CS2AAdminManager::LoadBackup()
@@ -127,15 +106,17 @@ bool CS2AAdminManager::LoadBackup()
 		const std::string &kind = fields[0];
 		if (kind == "group" && fields.size() >= 5)
 		{
-			// Additive, like the DB load.
-			AdminGroup &group = m_loadingGroups[fields[1]];
+			AdminGroup group;
 			group.name = fields[1];
 			group.id = std::atoi(fields[2].c_str());
-			group.flags |= FlagsFromString(fields[3].c_str());
-			int immunity = std::atoi(fields[4].c_str());
-			if (immunity > group.immunity)
+			group.flags = FlagsFromString(fields[3].c_str());
+			group.immunity = std::atoi(fields[4].c_str());
+			// Additive, like the DB load.
+			auto [it, inserted] = m_loadingGroups.emplace(group.name, group);
+			if (!inserted)
 			{
-				group.immunity = immunity;
+				MergeInto(it->second, group);
+				it->second.id = group.id;
 			}
 		}
 		else if (kind == "gover" && fields.size() >= 4)

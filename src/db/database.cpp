@@ -1,5 +1,6 @@
 #include "database.h"
 #include "utils/log.h"
+#include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 
@@ -9,11 +10,6 @@
 #include <vector>
 
 CS2ADatabase g_CS2ADatabase;
-
-mmu::sql::ConnectParams CS2ADatabase::BuildParams() const
-{
-	return g_CS2AConfig.database.ToConnectParams();
-}
 
 bool CS2ADatabase::Init()
 {
@@ -29,7 +25,7 @@ bool CS2ADatabase::Init()
 // From the live config, so a reconnect picks up a changed host or password.
 void CS2ADatabase::Connect(std::function<void(bool)> callback)
 {
-	m_conn.Connect(BuildParams(), std::move(callback));
+	m_conn.Connect(g_CS2AConfig.database.ToConnectParams(), std::move(callback));
 }
 
 void CS2ADatabase::Shutdown()
@@ -45,6 +41,16 @@ void CS2ADatabase::Query(const char *query, std::function<void(ISQLQuery *)> cal
 std::string CS2ADatabase::Escape(const char *str)
 {
 	return m_conn.Escape(str);
+}
+
+std::string CS2ADatabase::MatchAuth(const char *column, uint64_t steamid64)
+{
+	return mmu::sql::AuthMatch(column, Escape(SteamID64ToSuffix(steamid64).c_str()));
+}
+
+std::string CS2ADatabase::MatchAuth(const char *column, const std::string &authid)
+{
+	return mmu::sql::AuthMatch(column, Escape(ExtractAuthSuffix(authid).c_str()));
 }
 
 void CS2ADatabase::CreateSchema()
@@ -191,7 +197,18 @@ bool CS2A_GetServerAddress(std::string &ip, int &port)
 	return true;
 }
 
-int CS2A_RowServerId()
+std::string CS2A_ServerIdSql()
 {
-	return g_CS2AConfig.general.serverId != -1 ? g_CS2AConfig.general.serverId : 0;
+	if (g_CS2AConfig.general.serverId != -1)
+	{
+		return std::to_string(g_CS2AConfig.general.serverId);
+	}
+	std::string ip;
+	int port = 0;
+	if (!CS2A_GetServerAddress(ip, port))
+	{
+		return "0";
+	}
+	return str::Format("IFNULL((SELECT sid FROM %s_servers WHERE ip = '%s' AND port = %d LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(),
+					   g_CS2ADatabase.Escape(ip.c_str()).c_str(), port);
 }

@@ -61,6 +61,12 @@ public:
 	// The permission check dispatch makes. False for an unknown name.
 	bool CanRun(int slot, const char *name) const;
 
+	// SourceMod and SourceBans keep permanent bans to admins who may also unban.
+	bool CanBanPermanently(int slot) const
+	{
+		return CanRun(slot, "unban");
+	}
+
 	// Hands the slot's next chat line to onText, like a typed ban reason.
 	// "cancel" drops it and calls onCancel, commands still run, and it expires after a minute.
 	void PromptText(int slot, std::function<void(int slot, const std::string &text)> onText, std::function<void(int slot)> onCancel = nullptr);
@@ -96,6 +102,13 @@ private:
 	};
 
 	bool CanUse(int slot, const std::string &name, const Command &command) const;
+
+	// Left out of dispatch and listings, like mm_maps while it is yielded.
+	bool Hidden(const std::string &name) const
+	{
+		return m_mapsYielded && name == "maps";
+	}
+
 	// Replies with the permission error instead of calling back when the caller may not use it.
 	void Run(const std::string &name, const Command &command, int slot, const mmu::Args &args, bool silent);
 	// Run, or the parse error and usage.

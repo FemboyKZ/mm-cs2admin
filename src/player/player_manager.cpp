@@ -9,6 +9,8 @@
 #include "sdk/schema.h"
 #include "game/target.h"
 
+#include <algorithm>
+
 CS2APlayerManager g_CS2APlayerManager;
 
 void CS2APlayerManager::OnClientConnected(int slot, const char *name, uint64_t xuid, const char *address, bool fakePlayer)
@@ -75,6 +77,12 @@ int CS2APlayerManager::FindSlotBySteamID64(uint64_t steamid64)
 	return -1;
 }
 
+PlayerInfo *CS2APlayerManager::GetHeldBy(int slot, uint64_t steamid64)
+{
+	PlayerInfo *p = Get(slot);
+	return p && p->steamid64 == steamid64 ? p : nullptr;
+}
+
 void CS2APlayerManager::AddDisconnectedPlayer(const PlayerInfo &player)
 {
 	DisconnectedPlayer dc;
@@ -84,14 +92,10 @@ void CS2APlayerManager::AddDisconnectedPlayer(const PlayerInfo &player)
 
 	dc.disconnectTime = Plat_FloatTime();
 
-	for (auto &existing : m_disconnected)
-	{
-		if (existing.steamid64 == dc.steamid64)
-		{
-			existing = dc;
-			return;
-		}
-	}
+	// To the end, so a repeat leaver isn't the first evicted.
+	m_disconnected.erase(std::remove_if(m_disconnected.begin(), m_disconnected.end(),
+										[&dc](const DisconnectedPlayer &existing) { return existing.steamid64 == dc.steamid64; }),
+						 m_disconnected.end());
 
 	if ((int)m_disconnected.size() >= MAX_DISCONNECTED)
 	{
@@ -120,8 +124,7 @@ std::string CS2APlayerManager::GetAdminName(int adminSlot)
 std::string CS2A_AdminAidSql(int adminSlot)
 {
 	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
-	const std::string match =
-		admin ? CS2ADatabase::AuthMatch("authid", g_CS2ADatabase.Escape(ExtractAuthSuffix(admin->authid).c_str())) : "authid = 'STEAM_ID_SERVER'";
+	const std::string match = admin ? g_CS2ADatabase.MatchAuth("authid", admin->authid) : "authid = 'STEAM_ID_SERVER'";
 	// LIMIT 1: authid is not unique, and MySQL fails the whole write on a subquery that returns two rows.
 	return str::Format("IFNULL((SELECT aid FROM %s_admins WHERE %s LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(), match.c_str());
 }

@@ -9,6 +9,7 @@
 
 #include "interfaces/cs2kz/ics2kz.h"
 #include <tier0/convar.h>
+#include <tier0/icvar.h>
 
 #include <cstdio>
 #include <cstring>

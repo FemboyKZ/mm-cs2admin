@@ -9,6 +9,7 @@
 #include "src/tags/tag_manager.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cstring>
 #include <cstdio>
 
@@ -83,6 +84,31 @@ void CS2AAdminManager::AddGroup(std::vector<std::string> &groups, const std::str
 	if (!name.empty() && std::find(groups.begin(), groups.end(), name) == groups.end())
 	{
 		groups.push_back(name);
+	}
+}
+
+void CS2AAdminManager::MergeInto(AdminEntry &into, const AdminEntry &from)
+{
+	into.flags |= from.flags;
+	into.immunity = std::max(into.immunity, from.immunity);
+	if (into.password.empty())
+	{
+		into.password = from.password;
+	}
+	for (const std::string &groupName : from.groups)
+	{
+		AddGroup(into.groups, groupName);
+	}
+}
+
+void CS2AAdminManager::MergeInto(AdminGroup &into, const AdminGroup &from)
+{
+	into.flags |= from.flags;
+	into.immunity = std::max(into.immunity, from.immunity);
+	// Insert, so a later source does not clobber an earlier one's rule.
+	for (const auto &ov : from.overrides)
+	{
+		into.overrides.insert(ov);
 	}
 }
 
@@ -185,13 +211,15 @@ void CS2AAdminManager::UseLastGoodDbData()
 	m_loadingDbAdmins.clear();
 	m_loadingGroups.clear();
 	m_loadingGlobalOverrides.clear();
-	if (g_CS2AConfig.general.backupConfigs && LoadBackup())
+	// Memory first, it keeps the admins with a password, which the backup leaves out.
+	if (m_haveDbData)
 	{
+		m_loadingDbAdmins = m_dbAdmins;
+		m_loadingGroups = m_dbGroups;
+		m_loadingGlobalOverrides = m_dbGlobalOverrides;
 		return;
 	}
-	m_loadingDbAdmins = m_dbAdmins;
-	m_loadingGroups = m_dbGroups;
-	m_loadingGlobalOverrides = m_dbGlobalOverrides;
+	m_haveDbData = g_CS2AConfig.general.backupConfigs && LoadBackup();
 }
 
 void CS2AAdminManager::FinishReload()
@@ -212,8 +240,7 @@ void CS2AAdminManager::MergeAndApplyAll()
 	// Apply to all currently connected players
 	for (int i = 0; i < MAXPLAYERS; i++)
 	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(i);
-		if (p && p->connected)
+		if (g_CS2APlayerManager.Get(i))
 		{
 			AssignAdminToPlayer(i);
 		}
@@ -231,66 +258,31 @@ bool CS2AAdminManager::LookupAdmin(const char *authid, AdminEntry &merged) const
 	merged = AdminEntry {};
 	merged.identity = normalized;
 	merged.steamid64 = ParseSteamID64(normalized);
-	bool found = false;
 
-	// Check flatfile admins
+	// Flat file first, so its password and group order win.
 	auto flatIt = m_flatFileAdmins.find(normalized);
 	if (flatIt != m_flatFileAdmins.end())
 	{
-		merged.flags |= flatIt->second.flags;
-		merged.password = flatIt->second.password;
-		if (flatIt->second.immunity > merged.immunity)
-		{
-			merged.immunity = flatIt->second.immunity;
-		}
-		for (const std::string &groupName : flatIt->second.groups)
-		{
-			AddGroup(merged.groups, groupName);
-			// Resolve group flags
-			auto grpIt = m_groups.find(groupName);
-			if (grpIt != m_groups.end())
-			{
-				merged.flags |= grpIt->second.flags;
-				if (grpIt->second.immunity > merged.immunity)
-				{
-					merged.immunity = grpIt->second.immunity;
-				}
-			}
-		}
-		found = true;
+		MergeInto(merged, flatIt->second);
 	}
-
-	// Check DB admins (additive merge)
 	auto dbIt = m_dbAdmins.find(normalized);
 	if (dbIt != m_dbAdmins.end())
 	{
-		merged.flags |= dbIt->second.flags;
-		if (merged.password.empty())
-		{
-			merged.password = dbIt->second.password;
-		}
-		if (dbIt->second.immunity > merged.immunity)
-		{
-			merged.immunity = dbIt->second.immunity;
-		}
-		for (const std::string &groupName : dbIt->second.groups)
-		{
-			AddGroup(merged.groups, groupName);
-			auto grpIt = m_groups.find(groupName);
-			if (grpIt != m_groups.end())
-			{
-				merged.flags |= grpIt->second.flags;
-				if (grpIt->second.immunity > merged.immunity)
-				{
-					merged.immunity = grpIt->second.immunity;
-				}
-			}
-		}
+		MergeInto(merged, dbIt->second);
 		merged.adminId = dbIt->second.adminId;
-		found = true;
 	}
 
-	return found;
+	for (const std::string &groupName : merged.groups)
+	{
+		auto grpIt = m_groups.find(groupName);
+		if (grpIt != m_groups.end())
+		{
+			merged.flags |= grpIt->second.flags;
+			merged.immunity = std::max(merged.immunity, grpIt->second.immunity);
+		}
+	}
+
+	return flatIt != m_flatFileAdmins.end() || dbIt != m_dbAdmins.end();
 }
 
 void CS2AAdminManager::AssignAdminToPlayer(int slot)
@@ -301,7 +293,7 @@ void CS2AAdminManager::AssignAdminToPlayer(int slot)
 	}
 
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
-	if (!player || !player->connected || !player->authenticated)
+	if (!player || !player->authenticated)
 	{
 		return;
 	}
@@ -346,22 +338,22 @@ void CS2AAdminManager::ClearPlayerAdmin(int slot)
 	m_playerPassword[slot].clear();
 }
 
-bool CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
+CS2AAdminManager::PasswordResult CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
 	if (!player || !mmu::ValidSlot(slot))
 	{
-		return false;
+		return PasswordResult::Wrong;
 	}
 	const double now = Plat_FloatTime();
-	PasswordFailures &failures = m_passwordFailures[player->steamid64];
-	if (now - failures.last >= PASSWORD_LOCKOUT)
+	for (auto it = m_passwordFailures.begin(); it != m_passwordFailures.end();)
 	{
-		failures.count = 0;
+		it = now - it->second.last >= PASSWORD_LOCKOUT ? m_passwordFailures.erase(it) : std::next(it);
 	}
+	PasswordFailures &failures = m_passwordFailures[player->steamid64];
 	if (failures.count >= MAX_PASSWORD_TRIES)
 	{
-		return false;
+		return PasswordResult::LockedOut;
 	}
 
 	// Checked first, so a typo keeps rights already held.
@@ -370,21 +362,22 @@ bool CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
 	{
 		if (m_playerHasAdmin[slot] && admin.password.empty())
 		{
-			return true;
+			m_passwordFailures.erase(player->steamid64);
+			return PasswordResult::Unlocked;
 		}
 		failures.count++;
 		failures.last = now;
-		return false;
+		return PasswordResult::Wrong;
 	}
 
 	m_playerPassword[slot] = password;
 	AssignAdminToPlayer(slot);
 	m_passwordFailures.erase(player->steamid64);
 	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
-	return true;
+	return PasswordResult::Unlocked;
 }
 
-bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag)
+bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag) const
 {
 	if (!mmu::ValidSlot(slot))
 	{
@@ -399,7 +392,7 @@ bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag)
 	return HasFlag(m_playerAdmins[slot].flags, flag);
 }
 
-bool CS2AAdminManager::CanTarget(int callerSlot, int targetImmunity)
+bool CS2AAdminManager::CanTarget(int callerSlot, int targetImmunity) const
 {
 	if (callerSlot < 0 || targetImmunity <= 0 || PlayerHasFlag(callerSlot, ADMFLAG_ROOT))
 	{
@@ -409,7 +402,7 @@ bool CS2AAdminManager::CanTarget(int callerSlot, int targetImmunity)
 	return caller && caller->immunity > targetImmunity;
 }
 
-bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot)
+bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot) const
 {
 	if (callerSlot == targetSlot)
 	{
@@ -419,7 +412,7 @@ bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot)
 	return CanTarget(callerSlot, target ? target->immunity : 0);
 }
 
-bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag)
+bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag) const
 {
 	// Server console always has full access
 	if (slot < 0)
@@ -505,7 +498,7 @@ bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, co
 	return flagPasses(playerFlags, defaultFlag);
 }
 
-const AdminEntry *CS2AAdminManager::GetPlayerAdmin(int slot)
+const AdminEntry *CS2AAdminManager::GetPlayerAdmin(int slot) const
 {
 	if (!mmu::ValidSlot(slot))
 	{

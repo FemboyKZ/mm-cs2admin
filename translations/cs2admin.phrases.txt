@@ -27,6 +27,11 @@
 		"en"	"{red}No admin rights were unlocked.\n"
 		"chi"	"{red}没有解锁管理员权限。\n"
 	}
+	"Too many wrong passwords. Try again later.\n"
+	{
+		"en"	"{red}Too many wrong passwords. Try again later.\n"
+		"chi"	"{red}密码错误次数过多。请稍后再试。\n"
+	}
 	"Admin rights unlocked.\n"
 	{
 		"en"	"{green}Admin rights unlocked.\n"
@@ -118,6 +123,11 @@
 	{
 		"en"	"{red}Invalid time. Use minutes (e.g. 30) or suffixes: h(ours), d(ays), w(eeks), mo(nths). 0 = permanent.\n"
 		"chi"	"{red}无效的时长。请输入分钟数(如 30)或后缀：h(小时)、d(天)、w(周)、mo(月)。0 为永久。\n"
+	}
+	"You do not have permission to ban permanently.\n"
+	{
+		"en"	"{red}You do not have permission to ban permanently.\n"
+		"chi"	"{red}你没有永久封禁的权限。\n"
 	}
 
 	// General: target errors
@@ -285,6 +295,11 @@
 		"en"	"IP {green}%s{default} is unbanned.\n"
 		"chi"	"IP {green}%s{default} 已解封。\n"
 	}
+	"No active ban found for %s.\n"
+	{
+		"en"	"{red}No active ban found for {default}%s{red}.\n"
+		"chi"	"{red}未找到 {default}%s{red} 的有效封禁。\n"
+	}
 	"Ban added for %s.\n"
 	{
 		"en"	"Ban added for {green}%s{default}.\n"
@@ -396,30 +411,30 @@
 	}
 
 	// Mute, gag and silence: commands
-	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
 	{
-		"en"	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
-		"chi"	"用法: !mute <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
+		"en"	"Usage: !mute <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
+		"chi"	"用法: !mute <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟、1h/2d/1w/1mo 或 session)\n"
 	}
 	"Usage: !unmute <target>\n"
 	{
 		"en"	"Usage: !unmute <target>\n"
 		"chi"	"用法: !unmute <目标>\n"
 	}
-	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
 	{
-		"en"	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
-		"chi"	"用法: !gag <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟，或 1h/2d/1w/1mo)\n"
+		"en"	"Usage: !gag <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
+		"chi"	"用法: !gag <目标> [time=<时长>] [reason=<原因>] (时长单位: 分钟、1h/2d/1w/1mo 或 session)\n"
 	}
 	"Usage: !ungag <target>\n"
 	{
 		"en"	"Usage: !ungag <target>\n"
 		"chi"	"用法: !ungag <目标>\n"
 	}
-	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
+	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
 	{
-		"en"	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, or 1h/2d/1w/1mo)\n"
-		"chi"	"用法: !silence <目标> [time=<时长>] [reason=<原因>] (双重禁言：语音+文字；时长单位: 分钟，或 1h/2d/1w/1mo)\n"
+		"en"	"Usage: !silence <target> [time=<time>] [reason=<text>] (time: minutes, 1h/2d/1w/1mo or session)\n"
+		"chi"	"用法: !silence <目标> [time=<时长>] [reason=<原因>] (双重禁言：语音+文字；时长单位: 分钟、1h/2d/1w/1mo 或 session)\n"
 	}
 	"Usage: !unsilence <target>\n"
 	{
@@ -439,17 +454,32 @@
 	"%s is not muted.\n"
 	{
 		"en"	"%s{red} is not muted.\n"
-		"chi"	"%s{red} 没有被禁言。\n"
+		"chi"	"%s{red} 没有被禁用语音。\n"
 	}
 	"%s is not gagged.\n"
 	{
 		"en"	"%s{red} is not gagged.\n"
-		"chi"	"%s{red} 没有被禁用语音。\n"
+		"chi"	"%s{red} 没有被禁言。\n"
 	}
 	"%s is not muted or gagged.\n"
 	{
 		"en"	"%s{red} is not muted or gagged.\n"
 		"chi"	"%s{red} 没有被禁言或禁用语音。\n"
+	}
+	"%s is already muted.\n"
+	{
+		"en"	"%s{red} is already muted.\n"
+		"chi"	"%s{red} 已被禁用语音。\n"
+	}
+	"%s is already gagged.\n"
+	{
+		"en"	"%s{red} is already gagged.\n"
+		"chi"	"%s{red} 已被禁言。\n"
+	}
+	"%s is already muted and gagged.\n"
+	{
+		"en"	"%s{red} is already muted and gagged.\n"
+		"chi"	"%s{red} 已被禁用语音和禁言。\n"
 	}
 
 	// Mute, gag and silence: told to the player
@@ -689,10 +719,10 @@
 		"en"	"Reason"
 		"chi"	"原因"
 	}
-	"Unknown"
+	"Console"
 	{
-		"en"	"Unknown"
-		"chi"	"未知"
+		"en"	"Console"
+		"chi"	"控制台"
 	}
 
 	// Comm status: !comms

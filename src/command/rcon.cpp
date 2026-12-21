@@ -4,6 +4,7 @@
 #include "src/utils/print_utils.h"
 
 #include "tier0/logging.h"
+#include <tier0/icvar.h>
 
 namespace
 {

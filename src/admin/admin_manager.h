@@ -85,10 +85,59 @@ public:
 	// Skips duplicates.
 	static void AddGroup(std::vector<std::string> &groups, const std::string &name);
 
+	// Flags add up, the higher immunity wins, groups and overrides join, the first password set stays.
+	static void MergeInto(AdminEntry &into, const AdminEntry &from);
+	static void MergeInto(AdminGroup &into, const AdminGroup &from);
+
 	// Check if a flag set includes a specific flag (root always passes)
 	static bool HasFlag(uint32_t playerFlags, uint32_t requiredFlag);
 
-	// Admin management
+	// Reload everything (flatfile + DB). Called on mm_admin_reload, map change, etc.
+	void ReloadAdmins();
+
+	// Apply loaded admin data to a connected player by slot.
+	// Merges DB + flat-file entries for the same SteamID.
+	void AssignAdminToPlayer(int slot);
+
+	// Forget a slot's admin state, so the next player to take it does not inherit it.
+	void ClearPlayerAdmin(int slot);
+
+	enum class PasswordResult
+	{
+		// The slot has admin rights afterwards.
+		Unlocked,
+		Wrong,
+		LockedOut,
+	};
+
+	// !adminpass.
+	PasswordResult SubmitPassword(int slot, const std::string &password);
+
+	// Merge the flat-file, DB and group data for a SteamID that need not be connected.
+	// False when it is not an admin, in which case `out` still carries the normalized identity.
+	bool LookupAdmin(const char *authid, AdminEntry &out) const;
+
+	// Check if a connected player has a specific admin flag.
+	bool PlayerHasFlag(int slot, uint32_t flag) const;
+
+	// The console and root may target anyone, immunity 0 is open to all, otherwise strictly higher.
+	bool CanTarget(int callerSlot, int targetImmunity) const;
+	// Acting on yourself passes too.
+	bool CanTargetSlot(int callerSlot, int targetSlot) const;
+
+	// Check if a player can use a specific command, considering:
+	// 1. Group overrides (sb_srvgroups_overrides), per-group allow/deny
+	// 2. Global overrides (sb_overrides), redefine required flags
+	// 3. Default flag check
+	// commandName should be the command without prefix (e.g. "ban", "mute").
+	// commandGroup is an optional command group name (e.g. "basebans").
+	// defaultFlag is the default required flag if no override applies.
+	bool CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag) const;
+
+	// Get the admin entry for a connected player (merged), or nullptr.
+	const AdminEntry *GetPlayerAdmin(int slot) const;
+
+private:
 	// The group and override loaders below fill the reload staging set,
 	// so they only make sense as part of a ReloadAdmins pass.
 
@@ -108,48 +157,10 @@ public:
 	// Calls the callback when all DB loading is done.
 	void LoadDatabaseAdmins(uint32_t generation, std::function<void()> onComplete = nullptr);
 
-	// Reload everything (flatfile + DB). Called on mm_admin_reload, map change, etc.
-	void ReloadAdmins();
-
 	// Apply loaded admin data to all connected players.
 	// Called after loading completes, or when DB is unavailable.
 	void MergeAndApplyAll();
 
-	// Apply loaded admin data to a connected player by slot.
-	// Merges DB + flat-file entries for the same SteamID.
-	void AssignAdminToPlayer(int slot);
-
-	// Forget a slot's admin state, so the next player to take it does not inherit it.
-	void ClearPlayerAdmin(int slot);
-
-	// !adminpass. True when the slot has admin rights afterwards.
-	bool SubmitPassword(int slot, const std::string &password);
-
-	// Merge the flat-file, DB and group data for a SteamID that need not be connected.
-	// False when it is not an admin, in which case `out` still carries the normalized identity.
-	bool LookupAdmin(const char *authid, AdminEntry &out) const;
-
-	// Check if a connected player has a specific admin flag.
-	bool PlayerHasFlag(int slot, uint32_t flag);
-
-	// The console and root may target anyone, immunity 0 is open to all, otherwise strictly higher.
-	bool CanTarget(int callerSlot, int targetImmunity);
-	// Acting on yourself passes too.
-	bool CanTargetSlot(int callerSlot, int targetSlot);
-
-	// Check if a player can use a specific command, considering:
-	// 1. Group overrides (sb_srvgroups_overrides), per-group allow/deny
-	// 2. Global overrides (sb_overrides), redefine required flags
-	// 3. Default flag check
-	// commandName should be the command without prefix (e.g. "ban", "mute").
-	// commandGroup is an optional command group name (e.g. "basebans").
-	// defaultFlag is the default required flag if no override applies.
-	bool CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag);
-
-	// Get the admin entry for a connected player (merged), or nullptr.
-	const AdminEntry *GetPlayerAdmin(int slot);
-
-private:
 	// Each stage drops out without calling onComplete when `generation` is stale,
 	// so an abandoned chain cannot write into the staging set a newer reload is filling.
 	void LoadGroups(uint32_t generation, std::function<void()> onComplete);
@@ -165,7 +176,7 @@ private:
 	// Merge the flat files into the staging set, then swap it into the live set.
 	void CommitLoadedData();
 	void ApplyLoadedData();
-	// The backup file, else the last good DB load.
+	// The last good DB load, else the backup file.
 	void UseLastGoodDbData();
 	void MergeFlatFileAdmin(const AdminEntry &entry);
 
@@ -178,6 +189,8 @@ private:
 
 	// Keeps a partial DB load from overwriting a good backup.
 	bool m_loadingDbFailed = false;
+	// m_dbAdmins holds a complete DB load or the backup, rather than nothing yet.
+	bool m_haveDbData = false;
 
 	// Flatfile admins (keyed by normalized SteamID)
 	std::unordered_map<std::string, AdminEntry> m_flatFileAdmins;

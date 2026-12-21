@@ -147,23 +147,14 @@ namespace
 void CS2AAdminManager::MergeFlatFileAdmin(const AdminEntry &entry)
 {
 	auto [it, inserted] = m_flatFileAdmins.emplace(entry.identity, entry);
-	if (inserted)
+	if (!inserted)
 	{
-		return;
-	}
-	AdminEntry &existing = it->second;
-	existing.flags |= entry.flags;
-	if (!entry.password.empty())
-	{
-		existing.password = entry.password;
-	}
-	if (entry.immunity > existing.immunity)
-	{
-		existing.immunity = entry.immunity;
-	}
-	for (const std::string &groupName : entry.groups)
-	{
-		AddGroup(existing.groups, groupName);
+		MergeInto(it->second, entry);
+		// The last password wins, as in SourceMod.
+		if (!entry.password.empty())
+		{
+			it->second.password = entry.password;
+		}
 	}
 }
 
@@ -232,8 +223,7 @@ void CS2AAdminManager::LoadFlatFileAdmins()
 //   "STEAM_0:1:12345" "abcde"               // flags only
 //   "STEAM_0:1:12345" "99:abcde"            // immunity:flags, the form SourceMod uses
 //   "STEAM_0:1:12345" "99:@group"           // immunity:group (inherit flags from group)
-//   "STEAM_0:1:12345" "abcde" "secret"      // third token is the password, as in SourceMod
-//   "STEAM_0:1:12345" "abcde" "99"          // a numeric third token is immunity, unless the flags token had one
+//   "STEAM_0:1:12345" "abcde" "secret"      // third token is the password, as in SourceMod, digits only too
 void CS2AAdminManager::LoadSimpleAdmins()
 {
 	std::istringstream file;
@@ -316,7 +306,6 @@ void CS2AAdminManager::LoadSimpleAdmins()
 		AdminEntry entry;
 		entry.identity = normalized;
 		entry.steamid64 = ParseSteamID64(normalized);
-		bool immunityGiven = false;
 
 		if (tokens.size() >= 2)
 		{
@@ -341,7 +330,6 @@ void CS2AAdminManager::LoadSimpleAdmins()
 					if (AllDigits(before))
 					{
 						entry.immunity = std::atoi(before.c_str());
-						immunityGiven = true;
 					}
 					else
 					{
@@ -365,17 +353,14 @@ void CS2AAdminManager::LoadSimpleAdmins()
 			}
 		}
 
-		// Token 2 is the password in SourceMod's own format, where immunity rides along in the flags token.
-		// A numeric one is immunity instead, unless the flags token had one.
 		if (tokens.size() >= 3)
 		{
-			if (AllDigits(tokens[2]) && !immunityGiven)
+			entry.password = tokens[2];
+			// Older builds read this as immunity.
+			if (AllDigits(entry.password))
 			{
-				entry.immunity = std::atoi(tokens[2].c_str());
-			}
-			else
-			{
-				entry.password = tokens[2];
+				MMU_LOG_WARN("admins_simple.ini: \"%s\" is a password for %s, as in SourceMod. For immunity write \"%s:%s\".\n",
+							 entry.password.c_str(), normalized.c_str(), entry.password.c_str(), tokens[1].c_str());
 			}
 		}
 
@@ -433,22 +418,10 @@ void CS2AAdminManager::LoadFlatFileGroups()
 		}
 
 		count++;
-		auto it = m_loadingGroups.find(group.name);
-		if (it == m_loadingGroups.end())
+		auto [it, inserted] = m_loadingGroups.emplace(group.name, group);
+		if (!inserted)
 		{
-			m_loadingGroups[group.name] = group;
-			continue;
-		}
-		// Merge: flat-file flags additive, immunity takes max
-		it->second.flags |= group.flags;
-		if (group.immunity > it->second.immunity)
-		{
-			it->second.immunity = group.immunity;
-		}
-		// Merge overrides (flat-file overrides don't clobber DB ones)
-		for (const auto &ov : group.overrides)
-		{
-			it->second.overrides.insert(ov);
+			MergeInto(it->second, group);
 		}
 	}
 

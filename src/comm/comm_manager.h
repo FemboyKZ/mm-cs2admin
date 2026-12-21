@@ -2,6 +2,7 @@
 #define _INCLUDE_CS2A_COMM_MANAGER_H_
 
 #include "src/common.h"
+#include "src/utils/pending_store.h"
 
 #include <string>
 #include <functional>
@@ -28,6 +29,7 @@ public:
 
 	// minutes 0 is permanent, -1 a session block (no DB record, ends on disconnect).
 	// persist false skips the DB write, for web panel commands whose row already exists.
+	// A block the player already has is left as it is, as in SourceComms.
 	// Returns the COMM_MUTE/COMM_GAG bits that applied, since a forward can block either half.
 	int BlockPlayer(int targetSlot, int types, int minutes, const char *reason, int adminSlot, bool persist = true);
 
@@ -53,8 +55,9 @@ public:
 	// Display comm history for a player ingame (!listcomms)
 	void ListComms(int callerSlot, const char *authid);
 
-	bool IsGagged(int slot);
-	bool IsMuted(int slot);
+	bool IsGagged(int slot) const;
+	bool IsMuted(int slot) const;
+	int ActiveBlocks(int slot) const;
 
 private:
 	void BumpGeneration(int slot)
@@ -79,7 +82,6 @@ private:
 	// A block the database has not confirmed writing, like PendingBan.
 	struct PendingComm
 	{
-		uint64_t id = 0;
 		std::string authSuffix;
 		int type = COMM_NONE;
 		// Unix time, 0 for permanent.
@@ -89,12 +91,11 @@ private:
 		uint64_t issuerSteamid64 = 0;
 	};
 
-	// Returns the callback that drops it once written.
-	std::function<void()> TrackPending(PendingComm comm);
 	bool HasPendingComm(uint64_t steamid64, int type) const;
+	// Drops pending and queued blocks of `type`, like CS2ABanManager::ForgetPending.
+	void ForgetPending(const std::string &authSuffix, int type);
 
-	std::vector<PendingComm> m_pendingComms;
-	uint64_t m_nextPendingId = 1;
+	PendingStore<PendingComm> m_pendingComms;
 
 	// Bumped whenever an admin applies or lifts a block, so an older VerifyComms answer can be dropped.
 	uint32_t m_commGeneration[MAXPLAYERS + 1] = {};

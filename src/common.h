@@ -2,9 +2,6 @@
 #define _INCLUDE_CS2A_COMMON_H_
 
 #include <ISmmPlugin.h>
-#include <igameevents.h>
-#include <engine2/inetworkserverservice.h>
-#include <engine2/networkgameserverbase.h>
 
 #include "utils/chat_colors.h"
 #include "sdk/plugin_globals.h"
@@ -51,6 +48,13 @@ inline std::string CS2A_StripControlChars(std::string text)
 {
 	text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return c < 0x20; }), text.end());
 	return text;
+}
+
+// Control characters would break the queue note and the log line.
+inline std::string CS2A_CleanReason(const char *reason, const char *fallback)
+{
+	std::string text = CS2A_StripControlChars(reason ? reason : "");
+	return text.empty() ? fallback : text;
 }
 
 #endif // _INCLUDE_CS2A_COMMON_H_

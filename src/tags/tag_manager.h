@@ -41,6 +41,9 @@ struct TagDef
 class CS2ATagManager
 {
 public:
+	// Registers on our own forwards, whose Shutdown undoes it.
+	void Init();
+
 	// Load configs/tags.cfg, replacing whatever was loaded before.
 	void LoadTags();
 
@@ -75,9 +78,6 @@ public:
 
 	void OnClientDisconnect(int slot);
 
-	// Create the prefs table when missing. Call once the DB is connected.
-	void EnsureSchema();
-
 private:
 	void ApplyLoadedPref(int slot, const char *tagId, bool disabled);
 	// Put the pre-override clan symbol back, see m_originalClan.
@@ -91,18 +91,21 @@ private:
 	std::vector<TagDef> m_tags;
 
 	// Per slot pick. Empty means unset, so Resolve falls back to priority.
-	std::string m_selected[MAXPLAYERS + 1];
+	std::string m_selected[MAXPLAYERS];
 	// Player explicitly chose to show no tag, which is not the same as unset.
-	bool m_tagDisabled[MAXPLAYERS + 1] = {};
+	bool m_tagDisabled[MAXPLAYERS] = {};
+
+	// Bumped so an older LoadPlayerPref answer can be dropped.
+	uint32_t m_prefGeneration[MAXPLAYERS] = {};
 
 	// Backing storage for the clan tag. See CCSPlayerController::SetClan.
-	char m_clanTag[MAXPLAYERS + 1][64] = {};
+	char m_clanTag[MAXPLAYERS][64] = {};
 
 	// The clan symbol the controller carried before our first override.
 	// m_szClan keeps the bare pointer it is handed, so clearing a tag has to restore this engine-owned one.
 	// Anything of ours, an empty literal included, would dangle the moment this plugin unloads.
-	CUtlSymbolLarge m_originalClan[MAXPLAYERS + 1] = {};
-	bool m_clanCaptured[MAXPLAYERS + 1] = {};
+	CUtlSymbolLarge m_originalClan[MAXPLAYERS] = {};
+	bool m_clanCaptured[MAXPLAYERS] = {};
 };
 
 extern CS2ATagManager g_CS2ATagManager;

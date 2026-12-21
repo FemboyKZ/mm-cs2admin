@@ -21,7 +21,7 @@ struct GeneralCfg : mmu::config::GeneralBlock
 	int processQueueMinutes = 5;
 	// Seconds to wait for an absent workshop map to download before giving up on the change.
 	int workshopDownloadTimeout = 120;
-	int autoAddServer = 0;
+	bool autoAddServer = false;
 	bool backupConfigs = true;
 	bool adminsEnabled = true;
 	bool requireSiteLogin = false;
@@ -52,7 +52,7 @@ struct SleuthCfg
 	int banMinutes = 0;       // Ban time for action 2 (0=permanent)
 	int maxBans = 0;          // IP ban count threshold before acting
 	int banType = 0;          // 0=all, 1=permanent only
-	bool adminBypass = false; // ADMFLAG_BAN users exempt
+	bool adminBypass = false; // CS2ADMIN_FLAG_BAN users exempt
 	bool excludeOld = false;
 	int excludeTime = 31536000; // 1 year in seconds
 };

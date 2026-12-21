@@ -86,11 +86,8 @@ public:
 	void ReloadAll(bool byAdmin);
 
 private:
-	// Logs this server's sid, and with allowAutoAdd (AutoAddServer) adds the row when none matches.
-	void LookupServerID(bool allowAutoAdd);
-	void AddServerRow(const std::string &ip, int port);
 	void ReloadConfig(bool byAdmin);
-	// A failed Init is retried by the next reload.
+	// A failed Init is retried by mm_admin_reload, or when sql_mm loads.
 	void StartDatabase();
 	// Shared by the first connect and every reconnect.
 	void OnDatabaseReady();

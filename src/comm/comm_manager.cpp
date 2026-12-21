@@ -5,6 +5,7 @@
 #include "src/admin/admin_manager.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
+#include "src/db/sourcebans.h"
 #include "src/forwards/forwards.h"
 #include "src/player/player_manager.h"
 #include "src/queue/offline_queue.h"
@@ -23,7 +24,7 @@
 CS2ACommManager g_CS2ACommManager;
 
 // Bypasses MaxMinutes and the unblock immunity check, as in SourceComms.
-static const uint32_t COMM_BYPASS_FLAG = ADMFLAG_CHEATS;
+static const uint32_t COMM_BYPASS_FLAG = CS2ADMIN_FLAG_CHEATS;
 
 namespace
 {
@@ -69,6 +70,18 @@ namespace
 		PlayerInfo *player = g_CS2APlayerManager.Get(adminSlot);
 		block.issuerImmunity = admin ? admin->immunity : 0;
 		block.issuerSteamid64 = player ? player->steamid64 : 0;
+	}
+
+	void FireLift(int slot, int type, int adminSlot)
+	{
+		if (type == COMM_MUTE)
+		{
+			g_CS2AForwards.FireOnUnmutePlayer(slot, adminSlot);
+		}
+		else
+		{
+			g_CS2AForwards.FireOnUngagPlayer(slot, adminSlot);
+		}
 	}
 
 	// Null when nothing applied.
@@ -128,9 +141,13 @@ bool CS2ACommManager::IsAllowedLength(int callerSlot, int minutes) const
 	return minutes != 0 && minutes <= maxLength;
 }
 
-void CS2ACommManager::ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaining, const char *reason, int issuerImmunity,
-									   uint64_t issuerSteamid64)
+void CS2ACommManager::ApplyStoredBlock(int slot, int type, int remaining, const char *reason, int issuerImmunity, uint64_t issuerSteamid64)
 {
+	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
+	if (!player)
+	{
+		return;
+	}
 	const bool mute = type == COMM_MUTE;
 	CommBlock &block = Block(*player, type);
 
@@ -149,12 +166,13 @@ void CS2ACommManager::ApplyStoredBlock(int slot, PlayerInfo *player, int type, i
 
 	if (remaining <= 0)
 	{
-		CS2A_PrintToChatT(slot, mute ? "You are permanently muted. Reason: %s\n" : "You are permanently gagged. Reason: %s\n", block.reason.c_str());
+		CS2A_PrintToChatT(slot, mute ? "You are permanently muted. Reason: %s\n" : "You are permanently gagged. Reason: %s\n",
+						  CS2A_TranslateReason(slot, block.reason).c_str());
 	}
 	else
 	{
 		CS2A_PrintToChatT(slot, mute ? "You are muted (%s remaining). Reason: %s\n" : "You are gagged (%s remaining). Reason: %s\n",
-						  CS2A_FormatRemaining(slot, remaining).c_str(), block.reason.c_str());
+						  CS2A_FormatRemaining(slot, remaining).c_str(), CS2A_TranslateReason(slot, block.reason).c_str());
 	}
 	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", block.reason.c_str());
 }
@@ -175,8 +193,8 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 		{
 			if (comm.authSuffix == ownSuffix && (comm.ends == 0 || comm.ends > now))
 			{
-				ApplyStoredBlock(slot, player, comm.type, comm.ends == 0 ? 0 : static_cast<int>(comm.ends - now), comm.reason.c_str(),
-								 comm.issuerImmunity, comm.issuerSteamid64);
+				ApplyStoredBlock(slot, comm.type, comm.ends == 0 ? 0 : static_cast<int>(comm.ends - now), comm.reason.c_str(), comm.issuerImmunity,
+								 comm.issuerSteamid64);
 			}
 		});
 
@@ -255,7 +273,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 										 return;
 									 }
 									 found[type - 1] = true;
-									 ApplyStoredBlock(slot, player, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
+									 ApplyStoredBlock(slot, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
 								 });
 
 			// A block lifted elsewhere (web panel, another server) has no row any more.
@@ -269,6 +287,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 					continue;
 				}
 				block = CommBlock();
+				FireLift(slot, type, -1);
 				CS2A_PrintToChatT(slot, kPhrases[type - 1].selfLift);
 				MMU_LOG_INFO("%s for \"%s\" no longer in the database, lifted.\n", type == COMM_MUTE ? "Mute" : "Gag", player->name.c_str());
 			}
@@ -438,24 +457,17 @@ bool CS2ACommManager::Lift(int targetSlot, int type, int adminSlot, bool persist
 	}
 
 	CommBlock &block = Block(*target, type);
-	// Nothing to lift here, but the DB can still hold a row this server never loaded (added elsewhere while the player was on), so clear it quietly.
+	// A row this server never loaded has no known issuer, so load it and let the next unblock check it.
 	if (!block.active)
 	{
 		if (persist)
 		{
-			RemoveComm(target->authid.c_str(), adminSlot, type);
+			VerifyComms(targetSlot, target->steamid64);
 		}
 		return false;
 	}
 
-	if (type == COMM_MUTE)
-	{
-		g_CS2AForwards.FireOnUnmutePlayer(targetSlot, adminSlot);
-	}
-	else
-	{
-		g_CS2AForwards.FireOnUngagPlayer(targetSlot, adminSlot);
-	}
+	FireLift(targetSlot, type, adminSlot);
 
 	BumpGeneration(targetSlot);
 	block = CommBlock();
@@ -514,13 +526,20 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 	}
 	else if (minutes == 0)
 	{
-		CS2A_PrintToChatT(targetSlot, phrases.selfPermanent, why.c_str());
-		CS2A_ChatToAllT(phrases.allPermanent, adminName.c_str(), target->name.c_str(), why.c_str());
+		CS2A_PrintToChatT(targetSlot, phrases.selfPermanent, CS2A_TranslateReason(targetSlot, why).c_str());
+		CS2A_ChatToAllEach(
+			[&](int s)
+			{ CS2A_PrintToChatT(s, phrases.allPermanent, adminName.c_str(), target->name.c_str(), CS2A_TranslateReason(s, why).c_str()); });
 	}
 	else
 	{
-		CS2A_PrintToChatT(targetSlot, phrases.self, CS2A_FormatDuration(targetSlot, minutes).c_str(), why.c_str());
-		CS2A_ChatToAllT(phrases.all, adminName.c_str(), target->name.c_str(), CS2A_FormatDuration(-1, minutes).c_str(), why.c_str());
+		CS2A_PrintToChatT(targetSlot, phrases.self, CS2A_FormatDuration(targetSlot, minutes).c_str(), CS2A_TranslateReason(targetSlot, why).c_str());
+		CS2A_ChatToAllEach(
+			[&](int s)
+			{
+				CS2A_PrintToChatT(s, phrases.all, adminName.c_str(), target->name.c_str(), CS2A_FormatDuration(s, minutes).c_str(),
+								  CS2A_TranslateReason(s, why).c_str());
+			});
 	}
 	const char *action =
 		minutes < 0 ? ActionName(applied, "Session Silence", "Session Mute", "Session Gag") : ActionName(applied, "Silence", "Mute", "Gag");
@@ -580,6 +599,7 @@ void CS2ACommManager::CheckExpiredComms()
 				continue;
 			}
 			block = CommBlock();
+			FireLift(i, type, -1);
 			const bool mute = type == COMM_MUTE;
 			CS2A_PrintToChatT(i, mute ? "Your mute has expired.\n" : "Your gag has expired.\n");
 			MMU_LOG_INFO("%s expired for \"%s\" (%s).\n", mute ? "Mute" : "Gag", player->name.c_str(), player->authid.c_str());
@@ -626,11 +646,11 @@ void CS2ACommManager::PrintCommsStatus(int targetSlot, int callerSlot)
 		else if (block.expires > 0.0)
 		{
 			CS2A_ReplyToCommandT(callerSlot, phrases.timed, CS2A_FormatRemaining(callerSlot, block.expires - Plat_FloatTime()).c_str(),
-								 block.reason.c_str());
+								 CS2A_TranslateReason(callerSlot, block.reason).c_str());
 		}
 		else
 		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.permanent, block.reason.c_str());
+			CS2A_ReplyToCommandT(callerSlot, phrases.permanent, CS2A_TranslateReason(callerSlot, block.reason).c_str());
 		}
 	}
 }

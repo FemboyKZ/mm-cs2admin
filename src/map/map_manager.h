@@ -98,7 +98,10 @@ private:
 	// host_workshop_map on an addon that isn't on disk drops the server onto the "error" map,
 	// so an absent one is downloaded before the change is issued.
 	// Refused while an earlier workshop change is still being worked on.
-	bool BeginWorkshopChange(int slot, const std::string &workshopId, const std::string &label, std::string &error);
+	bool BeginWorkshopChange(int slot, const MapEntry &map, std::string &error);
+
+	// Call last, so nobody hears of a change that was refused.
+	bool AllowedByForwards(int slot, const MapEntry &map, std::string &error) const;
 
 	std::vector<MapEntry> m_maps;
 	std::vector<std::string> m_localMaps;

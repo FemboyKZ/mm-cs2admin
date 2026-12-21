@@ -77,19 +77,6 @@ namespace
 		return out;
 	}
 
-	// CS2 rewrites a quote the player typed into U+200B before it reaches the server.
-	// The game's own chat renders it back as a quote, so a line we render has to do the same or every quote shows up as an invisible character.
-	void RestoreTypedQuotes(std::string &text)
-	{
-		const std::string zeroWidthSpace = "\xE2\x80\x8B";
-		size_t pos = 0;
-		while ((pos = text.find(zeroWidthSpace, pos)) != std::string::npos)
-		{
-			text.replace(pos, zeroWidthSpace.size(), "\"");
-			pos += 1;
-		}
-	}
-
 	// The palette color standing in for a team, straight from config.
 	const std::string &TeamColor(int team)
 	{
@@ -267,9 +254,6 @@ std::string CS2AChatProcessor::ComposeLine(int slot, const char *message, bool t
 	const TagDef *tag = g_CS2AConfig.tags.chatTags ? g_CS2ATagManager.Resolve(slot) : nullptr;
 	const std::string &teamColor = TeamColor(team);
 
-	std::string body = message ? message : "";
-	RestoreTypedQuotes(body);
-
 	// The format's colors and the tag's were resolved at load.
 	const std::vector<FormatToken> tokens = {
 		{"tag", tag ? tag->chatTag : ""},
@@ -279,7 +263,7 @@ std::string CS2AChatProcessor::ComposeLine(int slot, const char *message, bool t
 		// The server's language, the line is composed once for every recipient.
 		{"teamname", CS2A_Translate(-1, TeamName(team))},
 		{"name", player ? player->name : ""},
-		{"msg", CS2A_StripControlChars(body)},
+		{"msg", CS2A_StripControlChars(message ? message : "")},
 	};
 
 	return ExpandTokens(*format, tokens);

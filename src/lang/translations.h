@@ -18,4 +18,7 @@ std::string CS2A_Translate(int slot, const char *phrase);
 // CS2A_Translate with the phrase's format specifiers filled in.
 std::string CS2A_Format(int slot, const char *phrase, ...);
 
+// A reason in the language of `slot` when it is one of the defaults the plugin writes, else as typed.
+std::string CS2A_TranslateReason(int slot, const std::string &reason);
+
 #endif // _INCLUDE_CS2A_TRANSLATIONS_H_

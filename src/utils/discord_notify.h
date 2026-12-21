@@ -16,6 +16,7 @@ public:
 	static constexpr int kColorPunish = 0xE74C3C;
 	static constexpr int kColorRestrict = 0xE67E22;
 	static constexpr int kColorLift = 0x2ECC71;
+	static constexpr int kColorInfo = 0x3498DB;
 
 	// Who a notice is about and who did it.
 	// Read before the action runs, since a ban's kick resets the target's PlayerInfo, and the admin's too when they ban themselves.

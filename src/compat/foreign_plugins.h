@@ -21,7 +21,7 @@ public:
 	void Shutdown();
 
 	// Re-run detection. Call once everything is loaded, whenever a plugin loads or unloads, and on config reload.
-	// unloading is the plugin going away, whose interface must not be picked up again while it still answers MetaFactory.
+	// unloading is the plugin going away, whose convars may still be registered.
 	void Refresh(PluginId unloading = 0);
 
 	// cs2kz's public interface, or null when cs2kz is absent or predates ICS2KZ001.

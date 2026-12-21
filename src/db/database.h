@@ -16,6 +16,7 @@ public:
 
 	// Connect to the database using the loaded config.
 	// Callback fires on the main thread with success/failure.
+	// CS2APlugin's GameFrame retries a failed one, not Connection::RunFrame.
 	void Connect(std::function<void(bool)> callback);
 
 	// Disconnect and clean up.
@@ -71,11 +72,5 @@ private:
 };
 
 extern CS2ADatabase g_CS2ADatabase;
-
-// False when the hostip/hostport convars are missing.
-bool CS2A_GetServerAddress(std::string &ip, int &port);
-
-// This server's sid as SQL. With ServerId -1 a lookup by address, run when the row is written, 0 when not listed.
-std::string CS2A_ServerIdSql();
 
 #endif // _INCLUDE_CS2A_DATABASE_H_

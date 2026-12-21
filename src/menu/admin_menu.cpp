@@ -3,6 +3,7 @@
 #include "utils/kv_parser.h"
 #include "utils/maplist.h"
 #include "utils/str.h"
+#include "src/chat/chat_prompt.h"
 #include "src/command/command_system.h"
 #include "src/command/weapons.h"
 #include "src/comm/comm_manager.h"
@@ -29,7 +30,7 @@
 namespace menuflow
 {
 	// Split a comma-separated config list, trimming whitespace around each entry.
-	std::vector<std::string> SplitCsv(const std::string &raw)
+	static std::vector<std::string> SplitCsv(const std::string &raw)
 	{
 		std::vector<std::string> out;
 		size_t pos = 0;
@@ -51,7 +52,7 @@ namespace menuflow
 	}
 
 	// "12 minutes left", "permanent" or "session" for an active comm block.
-	std::string BlockRemaining(int slot, const CommBlock &block)
+	static std::string BlockRemaining(int slot, const CommBlock &block)
 	{
 		if (block.session)
 		{
@@ -76,7 +77,7 @@ namespace menuflow
 	// Picker items for connected players, a section per team.
 	// info = "$<steamid64>" for real players, "#<slot>" for bots.
 	// commFilter (COMM_MUTE / COMM_GAG bits) greys out players without those blocks and shows the time left.
-	std::vector<AdminMenuItem> BuildPlayerItems(int callerSlot, bool includeBots, bool excludeSelf, int commFilter = 0)
+	static std::vector<AdminMenuItem> BuildPlayerItems(int callerSlot, bool includeBots, bool excludeSelf, int commFilter = 0)
 	{
 		std::vector<AdminMenuItem> items;
 		for (const TeamSection &section : kTeamSections)
@@ -143,7 +144,7 @@ namespace menuflow
 
 	// Duration menu items, labelled via CS2A_FormatDuration, info = the minutes value or "session".
 	// A ban gets no session entry, and no permanent one for an admin who may not unban.
-	std::vector<AdminMenuItem> BuildDurationItems(int slot, bool ban)
+	static std::vector<AdminMenuItem> BuildDurationItems(int slot, bool ban)
 	{
 		std::vector<AdminMenuItem> items;
 		for (const std::string &tok : SplitCsv(g_CS2AConfig.menu.durations))
@@ -176,7 +177,7 @@ namespace menuflow
 	}
 
 	// Reason presets with "Other" last, which asks in chat.
-	std::vector<std::string> ReasonOptions(int slot)
+	static std::vector<std::string> ReasonOptions(int slot)
 	{
 		std::vector<std::string> reasons;
 		for (const std::string &reason : SplitCsv(g_CS2AConfig.menu.reasons))
@@ -191,7 +192,7 @@ namespace menuflow
 		return reasons;
 	}
 
-	const char *PunishVerb(const std::string &cmd)
+	static const char *PunishVerb(const std::string &cmd)
 	{
 		return cmd == "ban" ? "Ban" : cmd == "kick" ? "Kick" : cmd == "mute" ? "Mute" : cmd == "gag" ? "Gag" : "Silence";
 	}
@@ -199,7 +200,7 @@ namespace menuflow
 	// minutes is "" for an untimed action.
 	using PunishFn = std::function<void(int slot, const std::string &minutes, const std::string &reason)>;
 
-	PunishFn DispatchPunish(const std::string &cmd, const std::string &target)
+	static PunishFn DispatchPunish(const std::string &cmd, const std::string &target)
 	{
 		return [cmd, target](int s, const std::string &minutes, const std::string &reason)
 		{
@@ -212,7 +213,7 @@ namespace menuflow
 	// Duration when timed, Reason and a confirm row, on top of the menu before it.
 	// "Other" takes the reason from the admin's next chat line, the form hidden meanwhile and back on "cancel".
 	// `verb` is the action's phrase key, translated here for the title and the confirm row.
-	void ShowPunishForm(int slot, const std::string &verb, const std::string &name, bool timed, PunishFn apply)
+	static void ShowPunishForm(int slot, const std::string &verb, const std::string &name, bool timed, PunishFn apply)
 	{
 		std::vector<AdminMenuItem> durations = timed ? BuildDurationItems(slot, verb == "Ban") : std::vector<AdminMenuItem>();
 		if (timed && durations.empty())
@@ -263,7 +264,7 @@ namespace menuflow
 				}
 				CS2A_ReplyToCommandT(s, "Type the reason in chat, or cancel to stop.\n");
 				g_AdminMenus.Suspend(s);
-				g_CS2ACommandSystem.PromptText(
+				g_CS2APrompts.Prompt(
 					s,
 					[apply, minutes](int s2, const std::string &text)
 					{
@@ -292,8 +293,15 @@ namespace menuflow
 		options.push = push;
 		options.rebuild = [cmd, verb, timed, push](int s) { StartPunishFlow(s, cmd, verb, timed, push); };
 		g_AdminMenus.ShowMenu(
-			slot, pickTitle.c_str(), players, [cmd, verb, timed, players](int s, int item, const std::string &target)
-			{ ShowPunishForm(s, verb, players[item].text, timed, DispatchPunish(cmd, target)); }, options);
+			slot, pickTitle.c_str(), players,
+			[cmd, verb, timed, players](int s, int item, const std::string &target)
+			{
+				if (item >= 0 && item < static_cast<int>(players.size()))
+				{
+					ShowPunishForm(s, verb, players[item].text, timed, DispatchPunish(cmd, target));
+				}
+			},
+			options);
 	}
 
 	// recently disconnected -> duration and reason -> !addban <steamid64> time=<minutes> reason=<reason>
@@ -326,8 +334,15 @@ namespace menuflow
 		options.push = push;
 		options.rebuild = [push](int s) { StartOfflineBanFlow(s, push); };
 		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items, [items](int s, int item, const std::string &steamid)
-			{ ShowPunishForm(s, "Ban", items[item].text, true, DispatchPunish("addban", steamid)); }, options);
+			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items,
+			[items](int s, int item, const std::string &steamid)
+			{
+				if (item >= 0 && item < static_cast<int>(items.size()))
+				{
+					ShowPunishForm(s, "Ban", items[item].text, true, DispatchPunish("addban", steamid));
+				}
+			},
+			options);
 	}
 
 	// player -> !<cmd> <target>
@@ -351,13 +366,13 @@ namespace menuflow
 			{ g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s); }, options);
 	}
 
-	void DispatchMap(int slot, const std::string &map)
+	static void DispatchMap(int slot, const std::string &map)
 	{
 		g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", map), slot);
 	}
 
 	// info = what !map takes for it.
-	std::vector<AdminMenuItem> MapItems(const std::vector<MapEntry> &maps)
+	static std::vector<AdminMenuItem> MapItems(const std::vector<MapEntry> &maps)
 	{
 		std::vector<AdminMenuItem> items;
 		for (const MapEntry &m : maps)
@@ -409,7 +424,7 @@ namespace menuflow
 	}
 
 	// A section per category, kWeapons keeps each one contiguous.
-	std::vector<AdminMenuItem> BuildWeaponItems(int slot)
+	static std::vector<AdminMenuItem> BuildWeaponItems(int slot)
 	{
 		std::vector<AdminMenuItem> items;
 		for (int i = 0; i < kWeaponCount; i++)
@@ -428,7 +443,7 @@ namespace menuflow
 	}
 
 	// weapon grid -> !give <target> <classname>, on top of the menu before it.
-	void ShowWeaponPicker(int slot, const std::string &target)
+	static void ShowWeaponPicker(int slot, const std::string &target)
 	{
 		AdminMenuBridge::Options options;
 		options.push = true;
@@ -470,7 +485,7 @@ namespace menuflow
 		bool show;
 	};
 
-	std::vector<CommAction> CommActions(bool muted, bool gagged)
+	static std::vector<CommAction> CommActions(bool muted, bool gagged)
 	{
 		return {
 			{"mute", "Mute", !muted},
@@ -482,13 +497,13 @@ namespace menuflow
 		};
 	}
 
-	bool IsTimed(const std::string &cmd)
+	static bool IsTimed(const std::string &cmd)
 	{
 		return cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
 	}
 
 	// player -> applicable comm actions -> punish form, or the lift directly.
-	void StartCommsFlow(int slot, bool push = false)
+	static void StartCommsFlow(int slot, bool push = false)
 	{
 		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, false, false);
 		if (players.empty())
@@ -505,7 +520,7 @@ namespace menuflow
 			[players](int s, int item, const std::string &target)
 			{
 				PlayerInfo *p = g_CS2APlayerManager.Get(CS2A_ResolveTarget(target.c_str()));
-				if (!p)
+				if (!p || item < 0 || item >= static_cast<int>(players.size()))
 				{
 					CS2A_ReplyToCommandT(s, "No valid targets online.\n");
 					return;
@@ -545,7 +560,7 @@ namespace menuflow
 
 	// A player's page: every action the caller may take on them, as showcase buttons in tabs, the team's logo beside them.
 	// Each opens on top of the page, or runs at once when it needs nothing more.
-	void ShowPlayerPage(int slot, const std::string &target, bool push)
+	static void ShowPlayerPage(int slot, const std::string &target, bool push)
 	{
 		const int targetSlot = CS2A_ResolveTarget(target.c_str());
 		PlayerInfo *p = g_CS2APlayerManager.Get(targetSlot);
@@ -628,7 +643,7 @@ namespace menuflow
 	}
 
 	// player -> their page
-	void StartPlayersFlow(int slot, bool push = false)
+	static void StartPlayersFlow(int slot, bool push = false)
 	{
 		std::vector<AdminMenuItem> players = BuildPlayerItems(slot, true, false);
 		if (players.empty())
@@ -645,7 +660,7 @@ namespace menuflow
 	}
 
 	// cfg/cs2admin/adminmenu_cfgs.txt, SourceMod's format.
-	std::vector<AdminMenuItem> LoadMenuConfigs()
+	static std::vector<AdminMenuItem> LoadMenuConfigs()
 	{
 		std::vector<AdminMenuItem> items;
 		char path[512];

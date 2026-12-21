@@ -12,8 +12,7 @@
 // Callback type for chat commands.
 // slot = player slot who typed the command.
 // args = the key=value arguments after the command name.
-// silent = true if command was prefixed with / (don't echo to chat).
-typedef std::function<void(int slot, const mmu::Args &args, bool silent)> ChatCommandCallback;
+typedef std::function<void(int slot, const mmu::Args &args)> ChatCommandCallback;
 
 class ConCommand;
 
@@ -46,7 +45,7 @@ public:
 	// Returns true if the message was a command (and was handled),
 	// false if it's a normal chat message.
 	// silent is set when the command used the silent prefix, so the chat line should be hidden.
-	bool ProcessChatMessage(int slot, const char *message, bool teamOnly, bool &silent);
+	bool ProcessChatMessage(int slot, const char *message, bool &silent);
 
 	// Run a chat command's handler from outside chat, like a menu flow ending in the command.
 	// cmdName = command name without "mm_" prefix (e.g. "who").
@@ -67,30 +66,9 @@ public:
 		return CanRun(slot, "unban");
 	}
 
-	// Hands the slot's next chat line to onText, like a typed ban reason.
-	// "cancel" drops it and calls onCancel, commands still run, and it expires after a minute.
-	void PromptText(int slot, std::function<void(int slot, const std::string &text)> onText, std::function<void(int slot)> onCancel = nullptr);
-	// True when a waiting prompt took the line.
-	bool ConsumePromptedText(int slot, const char *message);
-	// See ICS2Admin::IsChatHidden.
-	bool IsChatHidden(int slot);
-	// Say post-hook.
-	void EndSay(int slot);
+	bool IsCommandLine(const std::string &message) const;
 
 private:
-	bool PromptWaiting(int slot);
-	bool m_sayHidden[MAXPLAYERS + 1] = {};
-
-	struct Prompt
-	{
-		uint64_t steamid64 = 0; // so a prompt never passes to the slot's next player
-		double expires = 0.0;
-		std::function<void(int, const std::string &)> onText;
-		std::function<void(int)> onCancel;
-	};
-
-	Prompt m_prompts[MAXPLAYERS + 1];
-
 	struct Command
 	{
 		const char *group;
@@ -110,9 +88,9 @@ private:
 	}
 
 	// Replies with the permission error instead of calling back when the caller may not use it.
-	void Run(const std::string &name, const Command &command, int slot, const mmu::Args &args, bool silent);
+	void Run(const std::string &name, const Command &command, int slot, const mmu::Args &args);
 	// Run, or the parse error and usage.
-	void ParseAndRun(const std::string &name, const Command &command, int slot, const std::string &line, bool silent);
+	void ParseAndRun(const std::string &name, const Command &command, int slot, const std::string &line);
 
 	std::unordered_map<std::string, Command> m_commands;
 

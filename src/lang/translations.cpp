@@ -34,3 +34,16 @@ std::string CS2A_Format(int slot, const char *phrase, ...)
 	va_end(args);
 	return out;
 }
+
+std::string CS2A_TranslateReason(int slot, const std::string &reason)
+{
+	static const char *const kDefaults[] = {"Banned", "Kicked", "Muted", "Gagged", "Silenced", "Chat flood", "Blocked from web panel"};
+	for (const char *def : kDefaults)
+	{
+		if (reason == def)
+		{
+			return CS2A_Translate(slot, def);
+		}
+	}
+	return reason;
+}

@@ -4,6 +4,7 @@
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
+#include "src/db/sourcebans.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 
@@ -175,7 +176,7 @@ void CS2AAdminManager::LoadGlobalOverrides(uint32_t generation, std::function<vo
 									 }
 
 									 // DB overrides win over a flat-file entry for the same key
-									 m_loadingGlobalOverrides[key] = FlagsFromString(flags);
+									 m_loadingGlobalOverrides[key] = OverrideFlags(flags, name);
 									 count++;
 								 });
 			MMU_LOG_INFO("Loaded %d global override(s) from database.\n", count);

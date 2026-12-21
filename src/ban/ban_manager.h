@@ -26,9 +26,9 @@ public:
 	// Returns false when the target is gone, the time is out of range or a forward blocked the ban.
 	bool BanPlayer(int targetSlot, int time, const char *reason, int adminSlot);
 
-	// Ban by SteamID string (for offline bans / addban).
+	// Ban by SteamID string (for offline bans / addban). name may be empty.
 	// Returns false when there is no database to write to or a forward blocked it.
-	bool AddBan(const char *authid, int time, const char *reason, int adminSlot);
+	bool AddBan(const char *authid, const char *name, int time, const char *reason, int adminSlot);
 
 	// Ban by IP address. Returns false when there is no database to write to or a forward blocked it.
 	bool BanIP(const char *ip, int time, const char *reason, int adminSlot);
@@ -38,6 +38,8 @@ public:
 		NoDatabase,
 		NotBanned,
 		Unbanned,
+		// Sent once the database is back, without knowing whether there is a ban to lift.
+		Queued,
 	};
 
 	// `done` runs once the database said whether there is an active ban, at once while it is unreachable.
@@ -50,17 +52,11 @@ public:
 	// Console notice before a ban kick, plus the website when set.
 	static void PrintBanNotice(int slot, const char *reason);
 
-	// Check player's ban/comm history for connect-time admin notifications.
-	void CheckHistory(uint64_t steamid64, const char *ip, std::function<void(int banCount, int muteCount, int gagCount)> callback);
-
 	// IP sleuth: check if connecting player's IP matches banned IPs.
 	void CheckSleuth(int slot, uint64_t steamid64, const char *ip);
 
 	// Display ban history for a player ingame (!listbans)
 	void ListBans(int callerSlot, const char *authid);
-
-	// A SourceBans submission. Dropped while the database is unreachable.
-	void SubmitReport(int reporterSlot, int targetSlot, const std::string &reason);
 
 	// Rebuilds a pending ban from its queue note, null for other notes.
 	std::function<void()> RestorePending(const std::string &note);

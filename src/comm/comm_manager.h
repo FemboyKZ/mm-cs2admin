@@ -76,8 +76,7 @@ private:
 	void RemoveComm(const char *authid, int adminSlot, int type);
 
 	// A block from a comms row or a pending write. remaining is in seconds, 0 for permanent.
-	static void ApplyStoredBlock(int slot, PlayerInfo *player, int type, int remaining, const char *reason, int issuerImmunity,
-								 uint64_t issuerSteamid64);
+	static void ApplyStoredBlock(int slot, int type, int remaining, const char *reason, int issuerImmunity, uint64_t issuerSteamid64);
 
 	// A block the database has not confirmed writing, like PendingBan.
 	struct PendingComm
@@ -98,7 +97,7 @@ private:
 	PendingStore<PendingComm> m_pendingComms;
 
 	// Bumped whenever an admin applies or lifts a block, so an older VerifyComms answer can be dropped.
-	uint32_t m_commGeneration[MAXPLAYERS + 1] = {};
+	uint32_t m_commGeneration[MAXPLAYERS] = {};
 };
 
 extern CS2ACommManager g_CS2ACommManager;

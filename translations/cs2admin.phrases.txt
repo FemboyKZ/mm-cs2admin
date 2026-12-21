@@ -97,6 +97,16 @@
 		"en"	"{red}Could not add the ban.\n"
 		"chi"	"{red}无法添加封禁。\n"
 	}
+	"Could not add the block.\n"
+	{
+		"en"	"{red}Could not add the block.\n"
+		"chi"	"{red}无法添加禁言。\n"
+	}
+	"Could not kick %s.\n"
+	{
+		"en"	"{red}Could not kick {default}%s{red}.\n"
+		"chi"	"{red}无法踢出 {default}%s{red}。\n"
+	}
 	"Query failed.\n"
 	{
 		"en"	"{red}Query failed.\n"
@@ -294,6 +304,11 @@
 	{
 		"en"	"IP {green}%s{default} is unbanned.\n"
 		"chi"	"IP {green}%s{default} 已解封。\n"
+	}
+	"The database is unreachable, the unban of %s is sent once it is back.\n"
+	{
+		"en"	"The database is unreachable, the unban of {green}%s{default} is sent once it is back.\n"
+		"chi"	"数据库无法连接，{green}%s{default} 的解封将在数据库恢复后发送。\n"
 	}
 	"No active ban found for %s.\n"
 	{
@@ -714,6 +729,11 @@
 		"en"	"Length"
 		"chi"	"时长"
 	}
+	"Report"
+	{
+		"en"	"Report"
+		"chi"	"举报"
+	}
 	"Reason"
 	{
 		"en"	"Reason"
@@ -983,6 +1003,11 @@
 		"en"	"{red}No map found matching '{default}%s{red}'."
 		"chi"	"{red}未找到匹配 '{default}%s{red}' 的地图。"
 	}
+	"The map change was blocked."
+	{
+		"en"	"{red}The map change was blocked."
+		"chi"	"{red}地图更换已被阻止。"
+	}
 	"Multiple maps match '%s':"
 	{
 		"en"	"{red}Multiple maps match '{default}%s{red}':{default}"
@@ -1071,6 +1096,11 @@
 	{
 		"en"	"Executed: {green}%s{default}, check console for output.\n"
 		"chi"	"已执行: {green}%s{default}，请在控制台查看输出。\n"
+	}
+	"%s is a cheat convar and sv_cheats is off.\n"
+	{
+		"en"	"{red}%s is a cheat convar and sv_cheats is off.\n"
+		"chi"	"{red}%s 是作弊参数，而 sv_cheats 未开启。\n"
 	}
 	"Queued: %s\n"
 	{
@@ -1259,6 +1289,11 @@
 	{
 		"en"	"Cancelled.\n"
 		"chi"	"已取消。\n"
+	}
+	"No answer in time, your chat is public again.\n"
+	{
+		"en"	"{red}No answer in time, your chat is public again.\n"
+		"chi"	"{red}未及时回复，你的聊天消息将再次公开。\n"
 	}
 
 	// Admin menu: title, categories and entries
@@ -1548,5 +1583,42 @@
 	{
 		"en"	"Equipment"
 		"chi"	"装备"
+	}
+
+	// Default reasons, shown in the reader's language. The database keeps them in English.
+	"Banned"
+	{
+		"en"	"Banned"
+		"chi"	"已封禁"
+	}
+	"Kicked"
+	{
+		"en"	"Kicked"
+		"chi"	"已踢出"
+	}
+	"Muted"
+	{
+		"en"	"Muted"
+		"chi"	"已静音"
+	}
+	"Gagged"
+	{
+		"en"	"Gagged"
+		"chi"	"已禁言"
+	}
+	"Silenced"
+	{
+		"en"	"Silenced"
+		"chi"	"已沉默"
+	}
+	"Chat flood"
+	{
+		"en"	"Chat flood"
+		"chi"	"刷屏"
+	}
+	"Blocked from web panel"
+	{
+		"en"	"Blocked from web panel"
+		"chi"	"通过网页面板限制"
 	}
 }

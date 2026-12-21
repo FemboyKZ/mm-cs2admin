@@ -7,35 +7,9 @@
 #include <functional>
 #include <cstdint>
 #include "src/common.h"
+#include "interfaces/cs2admin/ics2admin.h"
 
 class ISQLQuery;
-
-// Admin flag bits, mirrors SourceMod's admin flag letters a-z
-enum AdminFlag : uint32_t
-{
-	ADMFLAG_NONE = 0,
-	ADMFLAG_RESERVATION = (1 << 0), // a - Reserved slot
-	ADMFLAG_GENERIC = (1 << 1),     // b - Generic admin
-	ADMFLAG_KICK = (1 << 2),        // c - Kick
-	ADMFLAG_BAN = (1 << 3),         // d - Ban
-	ADMFLAG_UNBAN = (1 << 4),       // e - Unban
-	ADMFLAG_SLAY = (1 << 5),        // f - Slay
-	ADMFLAG_CHANGEMAP = (1 << 6),   // g - Map change
-	ADMFLAG_CONVARS = (1 << 7),     // h - ConVar access
-	ADMFLAG_CONFIG = (1 << 8),      // i - Config
-	ADMFLAG_CHAT = (1 << 9),        // j - Chat commands
-	ADMFLAG_VOTE = (1 << 10),       // k - Vote
-	ADMFLAG_PASSWORD = (1 << 11),   // l - Password
-	ADMFLAG_RCON = (1 << 12),       // m - RCON
-	ADMFLAG_CHEATS = (1 << 13),     // n - Cheats
-	ADMFLAG_CUSTOM1 = (1 << 14),    // o - Custom 1
-	ADMFLAG_CUSTOM2 = (1 << 15),    // p - Custom 2
-	ADMFLAG_CUSTOM3 = (1 << 16),    // q - Custom 3
-	ADMFLAG_CUSTOM4 = (1 << 17),    // r - Custom 4
-	ADMFLAG_CUSTOM5 = (1 << 18),    // s - Custom 5
-	ADMFLAG_CUSTOM6 = (1 << 19),    // t - Custom 6
-	ADMFLAG_ROOT = (1 << 25),       // z - Root (all access)
-};
 
 // Override rule, mirrors SourceMod's OverrideRule
 enum OverrideRule
@@ -75,6 +49,9 @@ public:
 	// Convert a flag string like "abcde" to a bitmask
 	static uint32_t FlagsFromString(const char *flagStr);
 
+	// Empty opens the command to everyone, as in SourceMod. Flags with no known letter fail closed to root.
+	static uint32_t OverrideFlags(const char *flagStr, const std::string &name);
+
 	// Convert a bitmask to a flag string like "abcde"
 	static std::string FlagsToString(uint32_t flags);
 
@@ -95,9 +72,15 @@ public:
 	// Reload everything (flatfile + DB). Called on mm_admin_reload, map change, etc.
 	void ReloadAdmins();
 
+	// Runs a reload waiting behind one the database never answered.
+	void RetryStuckReload();
+
 	// Apply loaded admin data to a connected player by slot.
 	// Merges DB + flat-file entries for the same SteamID.
 	void AssignAdminToPlayer(int slot);
+
+	// AssignAdminToPlayer, then the post admin check forward.
+	void AuthorizePlayer(int slot);
 
 	// Forget a slot's admin state, so the next player to take it does not inherit it.
 	void ClearPlayerAdmin(int slot);
@@ -228,7 +211,7 @@ private:
 	static constexpr double RELOAD_TIMEOUT = 30.0;
 
 	// What each slot gave to !adminpass.
-	std::string m_playerPassword[MAXPLAYERS + 1];
+	std::string m_playerPassword[MAXPLAYERS];
 
 	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared by a right one.
 	struct PasswordFailures
@@ -242,8 +225,8 @@ private:
 	static constexpr double PASSWORD_LOCKOUT = 900.0;
 
 	// Merged admin entries per connected player slot
-	AdminEntry m_playerAdmins[MAXPLAYERS + 1];
-	bool m_playerHasAdmin[MAXPLAYERS + 1] = {};
+	AdminEntry m_playerAdmins[MAXPLAYERS];
+	bool m_playerHasAdmin[MAXPLAYERS] = {};
 };
 
 extern CS2AAdminManager g_CS2AAdminManager;

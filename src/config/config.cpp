@@ -98,7 +98,7 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 		}
 		else if (k == "autoaddserver")
 		{
-			cfg->general.autoAddServer = std::atoi(value.c_str());
+			cfg->general.autoAddServer = (value != "0");
 		}
 		else if (k == "backupconfigs")
 		{
@@ -332,18 +332,18 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 		return false;
 	}
 
-	// Validate databasePrefix: only alphanumeric and underscore allowed
+	// Goes into queries unescaped.
 	for (char c : fresh.database.prefix)
 	{
 		if (!isalnum(static_cast<unsigned char>(c)) && c != '_')
 		{
-			MMU_LOG_ERROR("Invalid character '%c' in databasePrefix. Only alphanumeric and underscore allowed.\n", c);
+			MMU_LOG_ERROR("Invalid character '%c' in Database > Prefix. Only alphanumeric and underscore allowed.\n", c);
 			return false;
 		}
 	}
 	if (fresh.database.prefix.empty())
 	{
-		MMU_LOG_ERROR("databasePrefix cannot be empty.\n");
+		MMU_LOG_ERROR("Database > Prefix cannot be empty.\n");
 		return false;
 	}
 
@@ -354,6 +354,23 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 		fresh.sleuth.action = 0;
 	}
 
+	if (fresh.sleuth.banType != 0 && fresh.sleuth.banType != 1)
+	{
+		MMU_LOG_WARN("Sleuth: BanType %d is not 0 or 1, using 0.\n", fresh.sleuth.banType);
+		fresh.sleuth.banType = 0;
+	}
+	// 0 is permanent, so a negative length is refused rather than clamped up to it.
+	if (fresh.sleuth.action == 2 && fresh.sleuth.banMinutes < 0)
+	{
+		MMU_LOG_WARN("Sleuth: BanMinutes %d is negative, sleuth disabled.\n", fresh.sleuth.banMinutes);
+		fresh.sleuth.action = 0;
+	}
+	for (int *value : {&fresh.sleuth.maxBans, &fresh.sleuth.excludeTime, &fresh.report.minLength, &fresh.comms.consoleImmunity})
+	{
+		*value = std::max(*value, 0);
+	}
+	fresh.report.cooldown = std::max(fresh.report.cooldown, 0.0f);
+
 	// Clamp chatFloodMaxMessages to sane range
 	if (fresh.chatFlood.maxMessages < 1)
 	{
@@ -363,10 +380,11 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 	// Ensure command prefixes are different
 	if (!fresh.general.commandPrefix.empty() && fresh.general.commandPrefix == fresh.general.silentCommandPrefix)
 	{
-		MMU_LOG_WARN("commandPrefix and silentCommandPrefix are the same ('%s'). Silent commands will not work. Resetting "
-					 "silentCommandPrefix to '/'.\n",
-					 fresh.general.commandPrefix.c_str());
-		fresh.general.silentCommandPrefix = "/";
+		const char *silent = fresh.general.commandPrefix.find('/') == std::string::npos ? "/" : "!";
+		MMU_LOG_WARN("CommandPrefix and SilentCommandPrefix are the same ('%s'), so every command would be silent. Using '%s' for "
+					 "SilentCommandPrefix.\n",
+					 fresh.general.commandPrefix.c_str(), silent);
+		fresh.general.silentCommandPrefix = silent;
 	}
 
 	// A tag can only be injected into a line we render ourselves.

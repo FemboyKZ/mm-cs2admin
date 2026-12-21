@@ -9,6 +9,7 @@
 #include "src/compat/foreign_plugins.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
+#include "src/forwards/forwards.h"
 #include "src/player/player_manager.h"
 
 #include "interfaces/cs2kz/ics2kz.h"
@@ -122,6 +123,12 @@ namespace
 	// Returns false and explains itself when the tag can never match anything.
 	bool FinalizeTag(const RawTag &raw, TagDef &out)
 	{
+		// The prefs table's tag_id column holds 64.
+		if (raw.id.size() > 64)
+		{
+			MMU_LOG_WARN("tags.cfg: tag '%s' has a name longer than 64 bytes, skipping.\n", raw.id.c_str());
+			return false;
+		}
 		out.id = raw.id;
 		out.key = str::ToLower(raw.id);
 		out.priority = std::atoi(raw.priority.c_str());
@@ -191,6 +198,20 @@ namespace
 		return true;
 	}
 } // namespace
+
+void CS2ATagManager::Init()
+{
+	g_CS2AForwards.RegisterOnClientPostAdminCheck(g_PLID,
+												  [this](int slot)
+												  {
+													  if (PlayerInfo *player = g_CS2APlayerManager.Get(slot))
+													  {
+														  LoadPlayerPref(slot, player->steamid64);
+													  }
+													  UpdateClanTag(slot);
+												  });
+	g_CS2AForwards.RegisterOnAdminsReloaded(g_PLID, [this]() { UpdateAllClanTags(); });
+}
 
 void CS2ATagManager::LoadTags()
 {
@@ -366,6 +387,7 @@ bool CS2ATagManager::SelectTag(int slot, const char *id)
 	// Empty id means "show nothing", which is a real choice and not the same as never having picked.
 	if (!id || !*id)
 	{
+		m_prefGeneration[slot]++;
 		m_selected[slot].clear();
 		m_tagDisabled[slot] = true;
 		SavePlayerPref(slot);
@@ -379,6 +401,7 @@ bool CS2ATagManager::SelectTag(int slot, const char *id)
 		return false;
 	}
 
+	m_prefGeneration[slot]++;
 	m_selected[slot] = tag->id;
 	m_tagDisabled[slot] = false;
 	SavePlayerPref(slot);
@@ -558,45 +581,13 @@ void CS2ATagManager::OnClientDisconnect(int slot)
 	{
 		return;
 	}
+	m_prefGeneration[slot]++;
 	m_selected[slot].clear();
 	m_tagDisabled[slot] = false;
 	m_clanTag[slot][0] = '\0';
 	// The next player in this slot brings their own controller state, so ours must not carry over.
 	m_clanCaptured[slot] = false;
 	m_originalClan[slot] = CUtlSymbolLarge();
-}
-
-void CS2ATagManager::EnsureSchema()
-{
-	if (!g_CS2ADatabase.IsConnected())
-	{
-		return;
-	}
-
-	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-	std::string query;
-
-	// Ours rather than SBPP's, so it has to be created on both backends.
-	if (g_CS2ADatabase.IsSQLite())
-	{
-		query = str::Format("CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
-							"steamid64 INTEGER PRIMARY KEY, "
-							"tag_id TEXT NOT NULL DEFAULT '', "
-							"disabled INTEGER NOT NULL DEFAULT 0"
-							")",
-							prefix);
-	}
-	else
-	{
-		query = str::Format("CREATE TABLE IF NOT EXISTS %s_cs2a_tagprefs ("
-							"steamid64 BIGINT UNSIGNED NOT NULL PRIMARY KEY, "
-							"tag_id VARCHAR(64) NOT NULL DEFAULT '', "
-							"disabled TINYINT NOT NULL DEFAULT 0"
-							") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-							prefix);
-	}
-
-	g_CS2ADatabase.Query(query.c_str(), nullptr);
 }
 
 void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
@@ -613,14 +604,15 @@ void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
 	std::string query = str::Format("SELECT tag_id, disabled FROM %s_cs2a_tagprefs WHERE steamid64 = %llu", g_CS2AConfig.database.prefix.c_str(),
 									(unsigned long long)steamid64);
 	g_CS2ADatabase.Query(query.c_str(),
-						 [slot, steamid64](ISQLQuery *result)
+						 [slot, steamid64, generation = m_prefGeneration[slot]](ISQLQuery *result)
 						 {
 							 mmu::sql::ForEachRow(result,
 												  [&](ISQLResult *rs)
 												  {
 													  // The slot may have been recycled by another player while the query was in flight,
 													  // so confirm it still holds the one we asked about.
-													  if (g_CS2APlayerManager.GetHeldBy(slot, steamid64))
+													  if (g_CS2APlayerManager.GetHeldBy(slot, steamid64)
+														  && generation == g_CS2ATagManager.m_prefGeneration[slot])
 													  {
 														  g_CS2ATagManager.ApplyLoadedPref(slot, rs->GetString(0), rs->GetInt(1) != 0);
 													  }

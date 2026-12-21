@@ -6,6 +6,8 @@
 #include "tier0/logging.h"
 #include <tier0/icvar.h>
 
+#include <thread>
+
 namespace
 {
 	class CCaptureLoggingListener : public ILoggingListener
@@ -13,7 +15,8 @@ namespace
 	public:
 		void Log(const LoggingContext_t * /*pContext*/, const tchar *pMessage) override
 		{
-			if (!pMessage || !*pMessage)
+			// Worker threads log through here too.
+			if (std::this_thread::get_id() != m_thread || !pMessage || !*pMessage)
 			{
 				return;
 			}
@@ -48,6 +51,7 @@ namespace
 
 	private:
 		static constexpr size_t kMaxBytes = 8192;
+		const std::thread::id m_thread = std::this_thread::get_id();
 		std::string m_buffer;
 		bool m_truncated = false;
 	};
@@ -172,7 +176,13 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 			ConVarRefAbstract cvar(name);
 			if (cvar.IsConVarDataValid())
 			{
-				if (cc.ArgC() >= 2)
+				// SetString skips the console's sv_cheats check.
+				ConVarRefAbstract cheats("sv_cheats");
+				if (cc.ArgC() >= 2 && cvar.IsFlagSet(FCVAR_CHEAT) && !(cheats.IsConVarDataValid() && cheats.GetBool()))
+				{
+					CS2A_ReplyToCommandT(slot, "%s is a cheat convar and sv_cheats is off.\n", cvar.GetName());
+				}
+				else if (cc.ArgC() >= 2)
 				{
 					// The whole rest of the line, as the console sets it.
 					std::string value = str::Trim(cc.ArgS());

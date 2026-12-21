@@ -1,0 +1,37 @@
+#ifndef _INCLUDE_CS2A_SOURCEBANS_H_
+#define _INCLUDE_CS2A_SOURCEBANS_H_
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+class ISQLResult;
+
+// False when the hostip/hostport convars are missing.
+bool CS2A_GetServerAddress(std::string &ip, int &port);
+
+// This server's sid as SQL. With ServerId -1 a lookup by address, run when the row is written, 0 when not listed.
+std::string CS2A_ServerIdSql();
+
+// Logs this server's sid, and with allowAutoAdd (AutoAddServer) adds the row when none matches.
+void CS2A_LookupServer(bool allowAutoAdd);
+
+// The issuing admin's aid as SQL, 0 for one not in <prefix>_admins.
+std::string CS2A_AdminAidSql(int adminSlot);
+
+// Get admin's IP for DB logging (returns "" for console)
+std::string CS2A_GetAdminIP(int adminSlot);
+
+void CS2A_LogAction(int adminSlot, const char *message, const char *title = "Admin Command");
+
+// Nothing is called back without a database.
+void CS2A_CheckHistory(uint64_t steamid64, const char *ip, std::function<void(int banCount, int muteCount, int gagCount)> callback);
+
+// Nothing is printed once the caller's slot changed hands.
+void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void()> header, std::function<void(ISQLResult *row)> row,
+					  std::function<void()> none);
+
+// A history row's R column: its RemoveType, E for one that ran out (as SourceBans marks it), else blank.
+const char *CS2A_HistoryStatus(const char *removeType, int length, long long ends);
+
+#endif // _INCLUDE_CS2A_SOURCEBANS_H_

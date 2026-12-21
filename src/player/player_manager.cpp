@@ -1,8 +1,4 @@
 #include "player_manager.h"
-#include "utils/log.h"
-#include "utils/str.h"
-#include "src/config/config.h"
-#include "src/db/database.h"
 #include "src/lang/translations.h"
 #include "src/utils/print_utils.h"
 #include "sdk/entity/ccsplayercontroller.h"
@@ -23,10 +19,10 @@ void CS2APlayerManager::OnClientConnected(int slot, const char *name, uint64_t x
 	}
 }
 
-void CS2APlayerManager::OnClientDisconnect(int slot)
+void CS2APlayerManager::OnClientDisconnect(int slot, bool record)
 {
 	const PlayerInfo *p = Get(slot);
-	if (p && !p->fakePlayer && p->steamid64 != 0)
+	if (record && p && !p->fakePlayer && p->steamid64 != 0)
 	{
 		AddDisconnectedPlayer(*p);
 	}
@@ -119,30 +115,6 @@ std::string CS2APlayerManager::GetAdminName(int adminSlot)
 	}
 
 	return "Console";
-}
-
-std::string CS2A_AdminAidSql(int adminSlot)
-{
-	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
-	const std::string match = admin ? g_CS2ADatabase.MatchAuth("authid", admin->authid) : "authid = 'STEAM_ID_SERVER'";
-	// LIMIT 1: authid is not unique, and MySQL fails the whole write on a subquery that returns two rows.
-	return str::Format("IFNULL((SELECT aid FROM %s_admins WHERE %s LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(), match.c_str());
-}
-
-std::string CS2A_GetAdminIP(int adminSlot)
-{
-	if (adminSlot < 0)
-	{
-		return "";
-	}
-
-	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
-	if (admin)
-	{
-		return admin->ip;
-	}
-
-	return "";
 }
 
 static TargetResult FindTargets(int callerSlot, const char *pattern, mmu::TargetMode mode)

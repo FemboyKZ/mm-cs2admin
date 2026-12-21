@@ -24,12 +24,11 @@ struct PlayerInfo : mmu::Player
 	CommBlock mute;
 	CommBlock gag;
 
-	// Report system
-	double lastReportTime = 0.0;
-
 	// Chat flood tracking
 	double lastChatTime = 0.0;
 	int chatMessageCount = 0;
+
+	bool sleuthChecked = false;
 };
 
 // Disconnected player record for !listdc
@@ -45,7 +44,8 @@ class CS2APlayerManager : public mmu::Players<PlayerInfo>
 {
 public:
 	void OnClientConnected(int slot, const char *name, uint64_t xuid, const char *address, bool fakePlayer);
-	void OnClientDisconnect(int slot);
+	// `record` false keeps the player out of !listdc.
+	void OnClientDisconnect(int slot, bool record);
 	// Players::OnLateLoad, plus what it leaves out: bots, authids and names.
 	void OnLateLoad();
 
@@ -72,12 +72,6 @@ private:
 };
 
 extern CS2APlayerManager g_CS2APlayerManager;
-
-// The issuing admin's aid as SQL, 0 for one not in <prefix>_admins.
-std::string CS2A_AdminAidSql(int adminSlot);
-
-// Shared utility: get admin's IP for DB logging (returns "" for console)
-std::string CS2A_GetAdminIP(int adminSlot);
 
 // Target result: a list of matched player slots.
 struct TargetResult

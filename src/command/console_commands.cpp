@@ -2,13 +2,9 @@
 #include "src/forwards/forwards.h"
 #include "utils/chat_command.h"
 #include "utils/log.h"
-#include "src/config/config.h"
-#include "src/db/database.h"
 #include "src/player/player_manager.h"
-#include "src/ban/ban_manager.h"
 #include "src/comm/comm_manager.h"
 #include "src/command/command_system.h"
-#include "src/utils/print_utils.h"
 #include "src/cs2admin.h"
 
 // Console commands (server-side)
@@ -34,17 +30,16 @@ CON_COMMAND_F(mm_admin_version, "Display CS2Admin version", FCVAR_NONE)
 // SourceBans++ web panel commands, sent over RCON.
 // The panel already wrote the DB row, so these only update the game.
 
-// Human player slot for a SteamID in any format, or -1.
-static int FindWebTarget(const std::string &steamid)
+// Human player slot for a SteamID in any format, or -1 after logging.
+static int FindWebTarget(const char *cmd, const std::string &steamid)
 {
 	uint64_t steamid64 = ParseSteamID64(steamid);
-	if (steamid64 == 0)
+	const int slot = steamid64 != 0 ? g_CS2APlayerManager.FindSlotBySteamID64(steamid64) : -1;
+	if (slot < 0)
 	{
-		return -1;
+		MMU_LOG_INFO("%s: Player %s not on this server.\n", cmd, steamid.c_str());
 	}
-	int slot = g_CS2APlayerManager.FindSlotBySteamID64(steamid64);
-	PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-	return (p && !p->fakePlayer) ? slot : -1;
+	return slot;
 }
 
 CON_COMMAND_F(sc_fw_block, "Web panel: mute/gag/silence a player (RCON)", FCVAR_NONE)
@@ -67,54 +62,47 @@ CON_COMMAND_F(sc_fw_block, "Web panel: mute/gag/silence a player (RCON)", FCVAR_
 		return;
 	}
 
-	int targetSlot = FindWebTarget(steamid);
+	int targetSlot = FindWebTarget("sc_fw_block", steamid);
 	if (targetSlot < 0)
 	{
-		MMU_LOG_INFO("sc_fw_block: Player %s not on this server.\n", steamid.c_str());
 		return;
 	}
 
 	// Rounded up, so a sub-minute block does not become 0 (permanent).
-	int minutes = seconds < 0 ? -1 : (seconds + 59) / 60;
-	g_CS2ACommManager.BlockPlayer(targetSlot, type, minutes, "Blocked from web panel", -1, false);
+	int minutes = seconds < 0 ? -1 : seconds / 60 + (seconds % 60 != 0);
+	if (g_CS2ACommManager.BlockPlayer(targetSlot, type, minutes, "Blocked from web panel", -1, false))
+	{
+		MMU_LOG_INFO("sc_fw_block: Applied type=%d to %s for %d sec.\n", type, steamid.c_str(), seconds);
+	}
+	else
+	{
+		MMU_LOG_INFO("sc_fw_block: %s is already blocked, or a plugin refused it.\n", steamid.c_str());
+	}
+}
 
-	MMU_LOG_INFO("sc_fw_block: Applied type=%d to %s for %d sec.\n", type, steamid.c_str(), seconds);
+static void WebUnblock(const char *cmd, const CCommand &args, int type)
+{
+	std::vector<std::string> raw = mmu::SplitArgs(args.ArgS());
+	if (raw.empty())
+	{
+		META_CONPRINTF("Usage: %s <steamid>\n", cmd);
+		return;
+	}
+
+	int targetSlot = FindWebTarget(cmd, raw[0]);
+	if (targetSlot >= 0)
+	{
+		const bool lifted = g_CS2ACommManager.UnblockPlayer(targetSlot, type, -1, false) != 0;
+		MMU_LOG_INFO("%s: %s %s.\n", cmd, lifted ? "Lifted for" : "Nothing to lift for", raw[0].c_str());
+	}
 }
 
 CON_COMMAND_F(sc_fw_ungag, "Web panel: ungag a player (RCON)", FCVAR_NONE)
 {
-	std::vector<std::string> raw = mmu::SplitArgs(args.ArgS());
-	if (raw.empty())
-	{
-		META_CONPRINTF("Usage: sc_fw_ungag <steamid>\n");
-		return;
-	}
-
-	int targetSlot = FindWebTarget(raw[0]);
-	if (targetSlot < 0)
-	{
-		MMU_LOG_INFO("sc_fw_ungag: Player %s not on this server.\n", raw[0].c_str());
-		return;
-	}
-	g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_GAG, -1, false);
-	MMU_LOG_INFO("sc_fw_ungag: Ungagged %s.\n", raw[0].c_str());
+	WebUnblock("sc_fw_ungag", args, COMM_GAG);
 }
 
 CON_COMMAND_F(sc_fw_unmute, "Web panel: unmute a player (RCON)", FCVAR_NONE)
 {
-	std::vector<std::string> raw = mmu::SplitArgs(args.ArgS());
-	if (raw.empty())
-	{
-		META_CONPRINTF("Usage: sc_fw_unmute <steamid>\n");
-		return;
-	}
-
-	int targetSlot = FindWebTarget(raw[0]);
-	if (targetSlot < 0)
-	{
-		MMU_LOG_INFO("sc_fw_unmute: Player %s not on this server.\n", raw[0].c_str());
-		return;
-	}
-	g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_MUTE, -1, false);
-	MMU_LOG_INFO("sc_fw_unmute: Unmuted %s.\n", raw[0].c_str());
+	WebUnblock("sc_fw_unmute", args, COMM_MUTE);
 }

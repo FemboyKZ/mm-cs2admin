@@ -35,7 +35,7 @@
 | `!adminpass`    | `!adminpass [password]`                    | open            | Unlock admin rights behind a `password`. No argument: asks for it in chat. Never shown.       |
 | `!adminhelp`    | `!adminhelp [page]`                        | open            | List the commands you can use (paginated).                                                    |
 | `!find`         | `!find <text>`                             | open            | Search the commands you can use by name.                                                      |
-| `!tag`          | `!tag [id\|none]`                          | open            | Pick which of your matched tags is displayed, or open a picker.                               |
+| `!tag`          | `!tag [name\|none]`                        | open            | Pick which of your matched tags is displayed, or open a picker.                               |
 
 Every chat command is also a console command as `mm_<name>`.
 
@@ -48,7 +48,7 @@ A value runs until the next `key=`, and `key="value"` or `"key=value"` quote one
 
 Permission check order. Root (`z`) always passes.
 
-1. Group overrides (`admin_groups.cfg`). The first of the admin's groups with a match decides, flat-file groups before the database group.
+1. Group overrides (`admin_groups.cfg`, `sb_srvgroups_overrides`). The first of the admin's groups with a match decides, flat-file groups before the database group.
 2. Global overrides (`admin_overrides.cfg`, `sb_overrides`).
 3. The default flag above.
 

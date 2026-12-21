@@ -36,7 +36,7 @@ Forwards for bans, kicks, slays, comm blocks and map changes can block the actio
 
 - CS2 Server (Recommended to use [SteamRT3 Docker](https://gitlab.steamos.cloud/steamrt/sniper/sdk/-/blob/steamrt/sniper/README.md))
 - [MetaMod: Source 2.0](https://www.metamodsource.net/downloads.php/?branch=master)
-- [sql_mm](https://github.com/zer0k-z/sql_mm)
+- [sql_mm](https://github.com/zer0k-z/sql_mm) - without it only flat-file admins work, no bans or lasting comm blocks
 - (Optional) MySQL Database
 - (Optional) [SB++ Web Panel](https://github.com/sbpp/sourcebans-pp) (Tested only on 1.8+)
 - (Optional) [mm-cs2menus](https://github.com/FemboyKZ/mm-cs2menus) - when loaded, targeting commands typed with no arguments (e.g. `!ban`, `!kick`, `!mute`, `!report`, `!map`) open an in-game picker instead of printing usage.
@@ -65,6 +65,7 @@ Where it differs from SourceMod:
 
 - Targeting needs strictly higher immunity than the target, SourceMod's default allows equal. Lifting a comm block needs at least the immunity of whoever placed it.
 - Group immunity (`groups_immune`) is not read.
+- Admins are matched by SteamID only, `admins.cfg` and `admins_simple.ini` entries by IP or name are skipped with a warning.
 
 ## Usage
 
@@ -83,4 +84,4 @@ See [BUILDING](BUILDING.md)
 
 ## Contributing
 
-Feel free to create PRs or issues regarding anything, but this is very much just for fkz and I will not implement bloat like funcommands.
+Feel free to create PRs or issues regarding anything, but this is very much just for fkz and I will not implement bloat.

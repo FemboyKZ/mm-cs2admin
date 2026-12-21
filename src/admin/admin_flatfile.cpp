@@ -207,6 +207,7 @@ void CS2AAdminManager::LoadFlatFileAdmins()
 		std::string normalized = NormalizeAuthId(entry.identity);
 		if (normalized.empty())
 		{
+			MMU_LOG_WARN("admins.cfg: \"%s\" has no SteamID as its identity, skipping.\n", node.key.c_str());
 			continue;
 		}
 		entry.identity = normalized;
@@ -300,6 +301,7 @@ void CS2AAdminManager::LoadSimpleAdmins()
 		std::string normalized = NormalizeAuthId(identity);
 		if (normalized.empty())
 		{
+			MMU_LOG_WARN("admins_simple.ini: \"%s\" is not a SteamID, skipping.\n", identity.c_str());
 			continue;
 		}
 
@@ -474,7 +476,8 @@ void CS2AAdminManager::LoadFlatFileOverrides()
 		}
 
 		// First entry for a key wins. The DB load ran before and its entries stay.
-		if (m_loadingGlobalOverrides.emplace(group ? GroupOverrideKey(name) : CommandOverrideKey(name), FlagsFromString(flags.c_str())).second)
+		if (m_loadingGlobalOverrides.emplace(group ? GroupOverrideKey(name) : CommandOverrideKey(name), OverrideFlags(flags.c_str(), node.key))
+				.second)
 		{
 			count++;
 		}

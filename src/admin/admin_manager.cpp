@@ -6,7 +6,6 @@
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
 #include "src/player/player_manager.h"
-#include "src/tags/tag_manager.h"
 
 #include <algorithm>
 #include <iterator>
@@ -19,7 +18,7 @@ uint32_t CS2AAdminManager::FlagsFromString(const char *flagStr)
 {
 	if (!flagStr)
 	{
-		return ADMFLAG_NONE;
+		return CS2ADMIN_FLAG_NONE;
 	}
 
 	uint32_t flags = 0;
@@ -32,8 +31,30 @@ uint32_t CS2AAdminManager::FlagsFromString(const char *flagStr)
 		}
 		else if (c == 'z')
 		{
-			flags |= ADMFLAG_ROOT;
+			flags |= CS2ADMIN_FLAG_ROOT;
 		}
+	}
+	return flags;
+}
+
+uint32_t CS2AAdminManager::OverrideFlags(const char *flagStr, const std::string &name)
+{
+	if (!flagStr || !*flagStr)
+	{
+		return CS2ADMIN_FLAG_NONE;
+	}
+	for (const char *p = flagStr; *p; ++p)
+	{
+		if (!((*p >= 'a' && *p <= 't') || *p == 'z'))
+		{
+			MMU_LOG_WARN("Override \"%s\" has an unknown flag '%c' in \"%s\".\n", name.c_str(), *p, flagStr);
+		}
+	}
+	const uint32_t flags = FlagsFromString(flagStr);
+	if (flags == 0)
+	{
+		MMU_LOG_WARN("Override \"%s\" has no known flag, it needs root.\n", name.c_str());
+		return CS2ADMIN_FLAG_ROOT;
 	}
 	return flags;
 }
@@ -48,7 +69,7 @@ std::string CS2AAdminManager::FlagsToString(uint32_t flags)
 			result += static_cast<char>('a' + i);
 		}
 	}
-	if (flags & ADMFLAG_ROOT)
+	if (flags & CS2ADMIN_FLAG_ROOT)
 	{
 		result += 'z';
 	}
@@ -57,7 +78,7 @@ std::string CS2AAdminManager::FlagsToString(uint32_t flags)
 
 bool CS2AAdminManager::HasFlag(uint32_t playerFlags, uint32_t requiredFlag)
 {
-	if (playerFlags & ADMFLAG_ROOT)
+	if (playerFlags & CS2ADMIN_FLAG_ROOT)
 	{
 		return true;
 	}
@@ -159,6 +180,11 @@ void CS2AAdminManager::ReloadAdmins()
 		{
 			UseLastGoodDbData();
 		}
+		else
+		{
+			// The commit below empties the DB set, so a later outage must read the backup file instead.
+			m_haveDbData = false;
+		}
 
 		ApplyLoadedData();
 		MMU_LOG_INFO("Admin reload complete (flat file only).\n");
@@ -202,7 +228,6 @@ void CS2AAdminManager::ApplyLoadedData()
 {
 	CommitLoadedData();
 	MergeAndApplyAll();
-	g_CS2ATagManager.UpdateAllClanTags();
 	g_CS2AForwards.FireOnAdminsReloaded();
 }
 
@@ -227,6 +252,15 @@ void CS2AAdminManager::FinishReload()
 	m_reloadInFlight = false;
 
 	if (m_reloadPending)
+	{
+		m_reloadPending = false;
+		ReloadAdmins();
+	}
+}
+
+void CS2AAdminManager::RetryStuckReload()
+{
+	if (m_reloadInFlight && m_reloadPending && Plat_FloatTime() - m_reloadStartTime >= RELOAD_TIMEOUT)
 	{
 		m_reloadPending = false;
 		ReloadAdmins();
@@ -327,6 +361,12 @@ void CS2AAdminManager::AssignAdminToPlayer(int slot)
 	}
 }
 
+void CS2AAdminManager::AuthorizePlayer(int slot)
+{
+	AssignAdminToPlayer(slot);
+	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
+}
+
 void CS2AAdminManager::ClearPlayerAdmin(int slot)
 {
 	if (!mmu::ValidSlot(slot))
@@ -371,9 +411,8 @@ CS2AAdminManager::PasswordResult CS2AAdminManager::SubmitPassword(int slot, cons
 	}
 
 	m_playerPassword[slot] = password;
-	AssignAdminToPlayer(slot);
 	m_passwordFailures.erase(player->steamid64);
-	g_CS2AForwards.FireOnClientPostAdminCheck(slot);
+	AuthorizePlayer(slot);
 	return PasswordResult::Unlocked;
 }
 
@@ -394,7 +433,7 @@ bool CS2AAdminManager::PlayerHasFlag(int slot, uint32_t flag) const
 
 bool CS2AAdminManager::CanTarget(int callerSlot, int targetImmunity) const
 {
-	if (callerSlot < 0 || targetImmunity <= 0 || PlayerHasFlag(callerSlot, ADMFLAG_ROOT))
+	if (callerSlot < 0 || targetImmunity <= 0 || PlayerHasFlag(callerSlot, CS2ADMIN_FLAG_ROOT))
 	{
 		return true;
 	}
@@ -433,7 +472,7 @@ bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, co
 	uint32_t playerFlags = m_playerHasAdmin[slot] ? admin.flags : 0u;
 
 	// Root flag always passes
-	if (playerFlags & ADMFLAG_ROOT)
+	if (playerFlags & CS2ADMIN_FLAG_ROOT)
 	{
 		return true;
 	}

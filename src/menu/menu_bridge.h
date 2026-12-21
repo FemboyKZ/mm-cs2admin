@@ -87,7 +87,7 @@ private:
 	bool Present(int slot, MenuSpec spec, const Options &options);
 
 	// While a refresh button's rebuild runs, its menu goes in place of the old one.
-	bool m_rebuilding[MAXPLAYERS + 1] = {};
+	bool m_rebuilding[MAXPLAYERS] = {};
 
 	CS2MenusClient m_menus;
 };

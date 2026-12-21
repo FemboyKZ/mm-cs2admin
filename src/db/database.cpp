@@ -1,12 +1,10 @@
 #include "database.h"
 #include "utils/log.h"
-#include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 
-#include <cstdio>
 #include <vector>
 
 CS2ADatabase g_CS2ADatabase;
@@ -101,6 +99,8 @@ void CS2ADatabase::CreateSchema()
 		"NOT NULL DEFAULT 0, SteamId TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, "
 		"ip TEXT NOT NULL DEFAULT '', subname TEXT DEFAULT NULL, sip TEXT DEFAULT NULL, archiv INTEGER DEFAULT 0, archivedby INTEGER DEFAULT NULL, "
 		"server INTEGER DEFAULT NULL)",
+		"CREATE TABLE IF NOT EXISTS {p}_cs2a_tagprefs (steamid64 INTEGER PRIMARY KEY, tag_id TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL "
+		"DEFAULT 0)",
 	};
 	// The exact SBPP schema.
 	static const char *const kMySQL[] = {
@@ -144,6 +144,12 @@ void CS2ADatabase::CreateSchema()
 		"NULL, `SteamId` varchar(64) NOT NULL default 'unnamed', `name` varchar(128) NOT NULL, `email` varchar(128) NOT NULL, `reason` text NOT "
 		"NULL, `ip` varchar(64) NOT NULL, `subname` varchar(128) default NULL, `sip` varchar(64) default NULL, `archiv` tinyint(1) default '0', "
 		"`archivedby` INT(11) NULL, `server` tinyint(3) default NULL, PRIMARY KEY (`subid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"CREATE TABLE IF NOT EXISTS `{p}_mods` (`mid` int(11) NOT NULL auto_increment, `name` varchar(128) NOT NULL, `icon` varchar(128) NOT NULL, "
+		"`modfolder` varchar(64) NOT NULL, `steam_universe` TINYINT NOT NULL DEFAULT '0', `enabled` TINYINT NOT NULL DEFAULT '1', PRIMARY KEY "
+		"(`mid`), UNIQUE (`modfolder`), UNIQUE (`name`), INDEX (`steam_universe`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		// Ours, not SBPP's.
+		"CREATE TABLE IF NOT EXISTS `{p}_cs2a_tagprefs` (`steamid64` BIGINT UNSIGNED NOT NULL PRIMARY KEY, `tag_id` VARCHAR(64) NOT NULL DEFAULT '', "
+		"`disabled` TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 	};
 
 	std::vector<std::string> statements;
@@ -179,36 +185,4 @@ void CS2ADatabase::CreateSchema()
 				  }
 			  });
 	}
-}
-
-bool CS2A_GetServerAddress(std::string &ip, int &port)
-{
-	ConVarRefAbstract hostip("hostip");
-	ConVarRefAbstract hostport("hostport");
-	if (!hostip.IsValidRef() || !hostport.IsValidRef())
-	{
-		return false;
-	}
-	const int addr = hostip.GetInt();
-	char buffer[32];
-	snprintf(buffer, sizeof(buffer), "%d.%d.%d.%d", (addr >> 24) & 0xFF, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF);
-	ip = buffer;
-	port = hostport.GetInt();
-	return true;
-}
-
-std::string CS2A_ServerIdSql()
-{
-	if (g_CS2AConfig.general.serverId != -1)
-	{
-		return std::to_string(g_CS2AConfig.general.serverId);
-	}
-	std::string ip;
-	int port = 0;
-	if (!CS2A_GetServerAddress(ip, port))
-	{
-		return "0";
-	}
-	return str::Format("IFNULL((SELECT sid FROM %s_servers WHERE ip = '%s' AND port = %d LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(),
-					   g_CS2ADatabase.Escape(ip.c_str()).c_str(), port);
 }

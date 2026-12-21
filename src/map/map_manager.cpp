@@ -6,6 +6,7 @@
 #include "game/workshop.h"
 #include "interfaces/cs2rockthevote/ics2rtv.h"
 #include "src/config/config.h"
+#include "src/forwards/forwards.h"
 #include "src/lang/translations.h"
 #include "src/utils/print_utils.h"
 
@@ -303,6 +304,16 @@ bool CS2AMapManager::ResolveMap(int slot, const std::string &input, MapEntry &ou
 	return true;
 }
 
+bool CS2AMapManager::AllowedByForwards(int slot, const MapEntry &map, std::string &error) const
+{
+	if (!g_CS2AForwards.FireOnMapChange(map.mapName.empty() ? map.workshopId.c_str() : map.mapName.c_str(), slot))
+	{
+		return true;
+	}
+	error = CS2A_Translate(slot, "The map change was blocked.");
+	return false;
+}
+
 bool CS2AMapManager::ChangeMap(int slot, const MapEntry &map, std::string &error)
 {
 	if (!g_pEngine)
@@ -313,7 +324,11 @@ bool CS2AMapManager::ChangeMap(int slot, const MapEntry &map, std::string &error
 
 	if (map.isWorkshop)
 	{
-		return BeginWorkshopChange(slot, map.workshopId, map.Label().empty() ? map.workshopId : map.Label(), error);
+		return BeginWorkshopChange(slot, map, error);
+	}
+	if (!AllowedByForwards(slot, map, error))
+	{
+		return false;
 	}
 
 	// A workshop change still waiting on its download would otherwise fire later on top of this one.
@@ -322,8 +337,10 @@ bool CS2AMapManager::ChangeMap(int slot, const MapEntry &map, std::string &error
 	return true;
 }
 
-bool CS2AMapManager::BeginWorkshopChange(int slot, const std::string &workshopId, const std::string &label, std::string &error)
+bool CS2AMapManager::BeginWorkshopChange(int slot, const MapEntry &map, std::string &error)
 {
+	const std::string &workshopId = map.workshopId;
+	const std::string &label = map.Label().empty() ? workshopId : map.Label();
 	uint64_t fileId = std::strtoull(workshopId.c_str(), nullptr, 10);
 
 	if (m_pending.Busy())
@@ -334,6 +351,10 @@ bool CS2AMapManager::BeginWorkshopChange(int slot, const std::string &workshopId
 
 	if (fileId == 0 || mmu::workshop::IsReady(fileId))
 	{
+		if (!AllowedByForwards(slot, map, error))
+		{
+			return false;
+		}
 		mmu::ChangeToWorkshopMap(workshopId);
 		m_pending.WatchEngine(fileId);
 		m_pendingWorkshopId = workshopId;
@@ -353,6 +374,11 @@ bool CS2AMapManager::BeginWorkshopChange(int slot, const std::string &workshopId
 	if (!m_pending.Begin(fileId, static_cast<float>(timeout)))
 	{
 		error = CS2A_Format(slot, "Map '%s' is not installed and no download could be started.", label.c_str());
+		return false;
+	}
+	if (!AllowedByForwards(slot, map, error))
+	{
+		m_pending.Clear();
 		return false;
 	}
 	m_pendingWorkshopId = workshopId;

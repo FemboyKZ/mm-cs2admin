@@ -52,6 +52,8 @@ Permission check order. Root (`z`) always passes.
 2. Global overrides (`admin_overrides.cfg`, `sb_overrides`).
 3. The default flag above.
 
+An override that lists several flags needs all of them, as in SourceMod.
+
 Override names are case-insensitive and work with or without the `mm_`/`sm_` prefix. Command groups take an `@` prefix and follow SourceMod's plugin names, so SourceMod group overrides carry over.
 
 | Group             | Commands                                                                       |
@@ -70,6 +72,7 @@ Commands that act on a player need strictly higher immunity than the target, unl
 A permanent ban (time 0) also needs access to `!unban`, as in SourceMod and SourceBans++.
 
 Comm blocks follow the `Comms` section, SourceComms' `CommsConfig`. `DefaultMinutes` fills a missing time, `MaxMinutes` caps it, and lifting a block needs at least the immunity of whoever placed it. The `n` flag bypasses both limits. A block the player already has is not replaced, lift it first to change it.
+For an admin who is only in the flat files, that immunity is known on the server they used, until it restarts. After that any admin can lift the block.
 
 ## Console / RCON Commands
 
@@ -89,19 +92,23 @@ Commands that accept a `<target>` support the following selectors:
 | Selector      | Description                                                           |
 | ------------- | --------------------------------------------------------------------- |
 | `@me`         | Yourself                                                              |
-| `@all`        | All players                                                           |
-| `@t`          | All Terrorists                                                        |
-| `@ct`         | All Counter-Terrorists                                                |
-| `@spec`       | All Spectators                                                        |
-| `@dead`       | All dead players                                                      |
-| `@alive`      | All alive players                                                     |
-| `@random`     | A random player                                                       |
-| `@bot`        | All bots                                                              |
-| `@human`      | All human players                                                     |
 | `STEAM_0:X:Y` | Target by SteamID (Steam2, Steam3, SteamID64, or `$` and a SteamID64) |
 | `&name`       | Target by exact name                                                  |
-| `#slot`       | Target by player slot number                                          |
+| `#slot`       | Target by player slot number, `#` is optional                         |
 | `name`        | Partial name match                                                    |
+
+`!slay`, `!give` and `!strip` also take groups. Only `@bot` includes bots:
+
+| Selector           | Description            |
+| ------------------ | ---------------------- |
+| `@all` or `@human` | All players            |
+| `@t`               | All Terrorists         |
+| `@ct`              | All Counter-Terrorists |
+| `@spec`            | All Spectators         |
+| `@dead`            | All dead players       |
+| `@alive`           | All alive players      |
+| `@random`          | A random player        |
+| `@bot`             | All bots               |
 
 ## Duration Suffixes
 

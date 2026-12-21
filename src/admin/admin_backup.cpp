@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -91,16 +90,13 @@ bool CS2AAdminManager::LoadBackup()
 			line.pop_back();
 		}
 
+		// std::getline would leave out an empty last field, the flags of an override open to everyone.
 		std::vector<std::string> fields;
-		std::stringstream ss(line);
-		std::string field;
-		while (std::getline(ss, field, '\t'))
+		for (size_t start = 0; start != std::string::npos;)
 		{
-			fields.push_back(field);
-		}
-		if (fields.empty())
-		{
-			continue;
+			const size_t end = line.find('\t', start);
+			fields.push_back(line.substr(start, end - start));
+			start = end == std::string::npos ? end : end + 1;
 		}
 
 		const std::string &kind = fields[0];

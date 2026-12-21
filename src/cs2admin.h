@@ -99,6 +99,7 @@ private:
 	// Needed after a config reload and whenever the database becomes reachable again,
 	// since players who connected while it was down were never checked.
 	void RecheckConnectedPlayers();
+	void RecheckPlayer(int slot);
 
 	bool m_bLateLoaded = false;
 	bool m_bConfigLoaded = false;
@@ -109,6 +110,7 @@ private:
 	bool m_bSkipLevelInitReload = false;
 	// Plat_FloatTime, not curtime, which restarts every map.
 	double m_flNextExpiryCheck = 0.0;
+	double m_flNextCheckRetry = 0.0;
 	double m_flNextQueueProcess = 0.0;
 	double m_flNextReconnect = 0.0;
 	int m_iReconnectAttempts = 0;

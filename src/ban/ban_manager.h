@@ -10,11 +10,19 @@
 class CS2ABanManager
 {
 public:
+	enum class BanCheck
+	{
+		Clear,
+		Banned,
+		Failed,
+	};
+
 	// Check if a connecting player is banned. Called from ClientPutInServer.
-	// Callback receives (isBanned, banReason).
-	void VerifyBan(uint64_t steamid64, const char *ip, std::function<void(bool banned, const std::string &reason)> callback);
+	// Callback receives (result, banReason).
+	void VerifyBan(uint64_t steamid64, const char *ip, std::function<void(BanCheck result, const std::string &reason)> callback);
 
 	// VerifyBan, kicking a banned player. onClear runs for one who is not and still holds the slot.
+	// A failed check sets PlayerInfo::checkFailed.
 	void EnforceBan(int slot, uint64_t steamid64, const char *ip, std::function<void()> onClear = nullptr);
 
 	// Call every frame.

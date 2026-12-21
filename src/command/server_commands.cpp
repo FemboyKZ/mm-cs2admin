@@ -33,6 +33,12 @@ static std::string SanitizeForServerCommand(const std::string &input)
 	return result;
 }
 
+static void AnnounceMapChange(int slot, const std::string &map)
+{
+	CS2A_ChatToAllEach([&](int s)
+					   { CS2A_PrintToChatT(s, "%s changed map to %s.\n", g_CS2APlayerManager.GetAdminName(slot, s).c_str(), map.c_str()); });
+}
+
 // One !who row.
 static void ReplyAdminLine(int slot, const PlayerInfo &player, const AdminEntry &admin)
 {
@@ -123,7 +129,7 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 							 });
 
 	// !execcfg [file] - Execute a config under cfg/
-	commands.RegisterCommand("execcfg", "basecommands", CS2ADMIN_FLAG_CONFIG, {{{"file"}}, "file"}, "Usage: !execcfg <file>\n",
+	commands.RegisterCommand("execcfg", "basecommands", CS2ADMIN_FLAG_CONFIG, {{{"file"}}, "file"}, "Usage: !execcfg [file]\n",
 							 [](int slot, const mmu::Args &args)
 							 {
 								 if (args.Empty())
@@ -239,7 +245,6 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 								 map = target.Label().empty() ? target.workshopId : target.Label();
-								 std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
 
 								 // A workshop map still to be looked up and downloaded announces itself, and can still be turned down.
 								 const bool pending = g_CS2AMapManager.IsChangePending();
@@ -247,7 +252,7 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 								 {
 									 // A pending one cancels the vote from CS2AMapManager::Tick, once Steam confirms the map.
 									 g_CS2AMapManager.CancelRtvVote();
-									 CS2A_ChatToAllT("%s changed map to %s.\n", adminName.c_str(), map.c_str());
+									 AnnounceMapChange(slot, map);
 								 }
 								 CS2A_LogAction(slot, (std::string(pending ? "Requested map change to " : "Changed map to ") + map).c_str());
 								 g_CS2ADiscord.NotifyOnText(slot, pending ? "Map Change Requested" : "Map Change", map.c_str(), nullptr, -1, nullptr,
@@ -312,14 +317,14 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 								 const std::string value = args.GetOr("value", "");
 
 								 // Build the ent_fire command with sanitized args
-								 std::string cmd = "ent_fire " + SanitizeForServerCommand(entity) + " " + SanitizeForServerCommand(input);
-								 if (!value.empty())
+								 std::string cmd = "ent_fire";
+								 for (const std::string &arg : {entity, input, value})
 								 {
-									 cmd += " " + SanitizeForServerCommand(value);
+									 cmd += arg.empty() ? "" : " \"" + SanitizeForServerCommand(arg) + "\"";
 								 }
 								 g_pEngine->ServerCommand((cmd + "\n").c_str());
 
-								 CS2A_ReplyToCommandT(slot, "Fired: %s %s%s\n", entity.c_str(), input.c_str(),
+								 CS2A_ReplyToCommandT(slot, "Sent to the server: %s %s%s\n", entity.c_str(), input.c_str(),
 													  value.empty() ? "" : (" " + value).c_str());
 								 CS2A_LogAction(slot, (std::string("EntFire: ") + cmd).c_str());
 								 g_CS2ADiscord.NotifyOnText(slot, "EntFire", cmd.c_str(), nullptr, -1, nullptr, CS2ADiscord::kColorInfo);

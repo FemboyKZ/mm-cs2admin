@@ -92,6 +92,11 @@
 		"en"	"{red}A database write was lost ({default}%s{red}). A ban or block it held lasts only until the server restarts, check the server log.\n"
 		"chi"	"{red}一次数据库写入丢失({default}%s{red})。其中的封禁或禁言只在服务器重启前有效，请检查服务器日志。\n"
 	}
+	"The database is unreachable and no longer retried. Stored bans and blocks are not enforced until mm_admin_reload.\n"
+	{
+		"en"	"{red}The database is unreachable and no longer retried. Stored bans and blocks are not enforced until {default}mm_admin_reload{red}.\n"
+		"chi"	"{red}数据库无法连接，已停止重试。在执行 {default}mm_admin_reload{red} 之前，已存储的封禁和禁言不会生效。\n"
+	}
 	"Could not add the ban.\n"
 	{
 		"en"	"{red}Could not add the ban.\n"
@@ -744,6 +749,11 @@
 		"en"	"Console"
 		"chi"	"控制台"
 	}
+	"Unknown"
+	{
+		"en"	"Unknown"
+		"chi"	"未知"
+	}
 
 	// Comm status: !comms
 	"Usage: !comms [target]\n"
@@ -1122,10 +1132,10 @@
 		"en"	"[output truncated: too many lines]\n"
 		"chi"	"[输出截断：行数过多]\n"
 	}
-	"Usage: !execcfg <file>\n"
+	"Usage: !execcfg [file]\n"
 	{
-		"en"	"Usage: !execcfg <file>\n"
-		"chi"	"用法: !execcfg <文件>\n"
+		"en"	"Usage: !execcfg [file]\n"
+		"chi"	"用法: !execcfg [文件]\n"
 	}
 	"Executed config %s.\n"
 	{
@@ -1147,10 +1157,10 @@
 		"en"	"Usage: !entfire <entity> input=<input> [value=<value>]\n"
 		"chi"	"用法: !entfire <实体> input=<输入信号> [value=<参数值>]\n"
 	}
-	"Fired: %s %s%s\n"
+	"Sent to the server: %s %s%s\n"
 	{
-		"en"	"Fired: {green}%s %s%s\n"
-		"chi"	"已触发实体: {green}%s %s%s\n"
+		"en"	"Sent to the server: {green}%s %s%s\n"
+		"chi"	"已发送到服务器: {green}%s %s%s\n"
 	}
 	"Admin cache has been refreshed.\n"
 	{

@@ -175,8 +175,8 @@ void CS2AAdminManager::ReloadAdmins()
 	}
 	else
 	{
-		// DB configured but unreachable, so use the last good load.
-		if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsInitialized())
+		// DB configured but unreachable or its sql_mm unloaded, so use the last good load.
+		if (g_CS2AConfig.general.adminsEnabled && (g_CS2ADatabase.IsInitialized() || m_haveDbData))
 		{
 			UseLastGoodDbData();
 		}
@@ -465,7 +465,8 @@ bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, co
 	}
 
 	// A required flag of 0 means the command is open to everyone.
-	auto flagPasses = [](uint32_t flags, uint32_t req) -> bool { return req == 0 ? true : CS2AAdminManager::HasFlag(flags, req); };
+	// Several flags are all needed, as in SourceMod.
+	auto flagPasses = [](uint32_t flags, uint32_t req) -> bool { return (flags & req) == req; };
 
 	// Non-admins have no flags, but global overrides and open commands (defaultFlag 0) can still apply.
 	const AdminEntry &admin = m_playerAdmins[slot];

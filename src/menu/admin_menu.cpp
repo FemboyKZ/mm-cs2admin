@@ -143,7 +143,7 @@ namespace menuflow
 	}
 
 	// Duration menu items, labelled via CS2A_FormatDuration, info = the minutes value or "session".
-	// A ban gets no session entry, and no permanent one for an admin who may not unban.
+	// A ban gets no session entry, and no permanent one for an admin who may not unban. A block gets none over MaxMinutes.
 	static std::vector<AdminMenuItem> BuildDurationItems(int slot, bool ban)
 	{
 		std::vector<AdminMenuItem> items;
@@ -158,7 +158,7 @@ namespace menuflow
 				continue;
 			}
 			int mins = CS2A_ParseDuration(tok.c_str());
-			if (mins < 0 || (ban && mins == 0 && !g_CS2ACommandSystem.CanBanPermanently(slot)))
+			if (mins < 0 || (ban ? mins == 0 && !g_CS2ACommandSystem.CanBanPermanently(slot) : !g_CS2ACommManager.IsAllowedLength(slot, mins)))
 			{
 				continue;
 			}
@@ -497,6 +497,12 @@ namespace menuflow
 		};
 	}
 
+	static bool CanUseComms(int slot)
+	{
+		const std::vector<CommAction> actions = CommActions(false, false);
+		return std::any_of(actions.begin(), actions.end(), [slot](const CommAction &a) { return g_CS2ACommandSystem.CanRun(slot, a.cmd); });
+	}
+
 	static bool IsTimed(const std::string &cmd)
 	{
 		return cmd == "ban" || cmd == "mute" || cmd == "gag" || cmd == "silence";
@@ -699,7 +705,7 @@ namespace menuflow
 	{
 		const char *section;
 		const char *label;
-		const char *command; // its permission shows or hides the entry
+		const char *command; // its permission shows or hides the entry, "" for any comm command's
 		void (*open)(int slot);
 	};
 
@@ -708,7 +714,7 @@ namespace menuflow
 		{"Player Commands", "Ban", "ban", [](int s) { StartPunishFlow(s, "ban", "Ban", true, true); }},
 		{"Player Commands", "Kick", "kick", [](int s) { StartPunishFlow(s, "kick", "Kick", false, true); }},
 		{"Player Commands", "Slay", "slay", [](int s) { StartTargetOnlyFlow(s, "slay", "Slay", true, false, 0, true); }},
-		{"Player Commands", "Gag / Mute", "gag", [](int s) { StartCommsFlow(s, true); }},
+		{"Player Commands", "Gag / Mute", "", [](int s) { StartCommsFlow(s, true); }},
 		{"Player Commands", "Who", "who", [](int s) { StartTargetOnlyFlow(s, "who", "Who", false, false, 0, true); }},
 		{"Player Commands", "Give Weapon", "give", [](int s) { StartGiveFlow(s, true); }},
 		{"Player Commands", "Strip Weapons", "strip", [](int s) { StartTargetOnlyFlow(s, "strip", "Strip", true, false, 0, true); }},
@@ -728,7 +734,8 @@ namespace menuflow
 		{
 			const AdminMenuEntry &entry = kAdminMenu[i];
 			// Offline bans can be switched off server-wide.
-			if (!g_CS2ACommandSystem.CanRun(slot, entry.command) || (!strcmp(entry.command, "addban") && !g_CS2AConfig.general.addban))
+			const bool allowed = *entry.command ? g_CS2ACommandSystem.CanRun(slot, entry.command) : CanUseComms(slot);
+			if (!allowed || (!strcmp(entry.command, "addban") && !g_CS2AConfig.general.addban))
 			{
 				continue;
 			}

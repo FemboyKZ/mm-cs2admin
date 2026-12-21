@@ -5,7 +5,6 @@
 #include "utils/command_args.h"
 #include <string>
 #include <vector>
-#include <memory>
 #include <functional>
 #include <unordered_map>
 
@@ -82,7 +81,7 @@ private:
 	bool CanUse(int slot, const std::string &name, const Command &command) const;
 
 	// Left out of dispatch and listings, like mm_maps while it is yielded.
-	bool Hidden(const std::string &name) const
+	bool Yielded(const std::string &name) const
 	{
 		return m_mapsYielded && name == "maps";
 	}

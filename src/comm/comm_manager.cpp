@@ -84,6 +84,11 @@ namespace
 		}
 	}
 
+	std::string IssuerKey(const std::string &authSuffix, int type)
+	{
+		return authSuffix + "\t" + std::to_string(type) + "\t";
+	}
+
 	// Null when nothing applied.
 	const char *ActionName(int bits, const char *both, const char *mute, const char *gag)
 	{
@@ -210,7 +215,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 		"SELECT (c.ends - %lld) AS remaining, c.length, c.type, c.reason, "
 		// Without IFNULL an admin with no group compares against NULL and loses their own immunity.
 		"CASE WHEN IFNULL(a.immunity, 0) >= IFNULL(g.immunity, 0) THEN IFNULL(a.immunity, 0) ELSE g.immunity END AS immunity, "
-		"c.aid, a.authid, c.adminIp "
+		"c.aid, a.authid, c.adminIp, c.created "
 		"FROM %s_comms AS c "
 		"LEFT JOIN %s_admins AS a ON a.aid = c.aid "
 		"LEFT JOIN %s_srvgroups AS g ON g.name = a.srv_group "
@@ -223,21 +228,21 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 
 	g_CS2ADatabase.Query(
 		query.c_str(),
-		[slot, steamid64, generation = m_commGeneration[slot]](ISQLQuery *result)
+		[this, slot, steamid64, ownSuffix, generation = m_commGeneration[slot]](ISQLQuery *result)
 		{
-			if (!result)
-			{
-				return;
-			}
-
 			PlayerInfo *player = g_CS2APlayerManager.GetHeldBy(slot, steamid64);
 			if (!player)
 			{
 				return;
 			}
+			if (!result)
+			{
+				player->checkFailed = true;
+				return;
+			}
 
 			// An admin changed this player's blocks while the query was in flight, so this answer is already out of date.
-			if (generation != g_CS2ACommManager.m_commGeneration[slot])
+			if (generation != m_commGeneration[slot])
 			{
 				return;
 			}
@@ -261,12 +266,14 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 									 {
 										 issuerImmunity = g_CS2AConfig.comms.consoleImmunity;
 									 }
-									 else if (noAid && !byConsole)
-									 {
-										 // Unknown issuer, so any admin may lift it.
-										 issuerImmunity = -1;
-									 }
 									 uint64_t issuerSteamid64 = (noAid || !issuerAuth) ? 0 : ParseSteamID64(issuerAuth);
+									 if (noAid && !byConsole)
+									 {
+										 auto it = m_issuers.find(IssuerKey(ownSuffix, type) + std::to_string(rs->GetInt64(8)));
+										 // Unknown issuer, so any admin may lift it.
+										 issuerImmunity = it != m_issuers.end() ? it->second.immunity : -1;
+										 issuerSteamid64 = it != m_issuers.end() ? it->second.steamid64 : 0;
+									 }
 
 									 if (type != COMM_MUTE && type != COMM_GAG)
 									 {
@@ -282,7 +289,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 			for (int type : {COMM_MUTE, COMM_GAG})
 			{
 				CommBlock &block = Block(*player, type);
-				if (found[type - 1] || !block.active || block.session || g_CS2ACommManager.HasPendingComm(steamid64, type))
+				if (found[type - 1] || !block.active || block.session || HasPendingComm(steamid64, type))
 				{
 					continue;
 				}
@@ -337,6 +344,10 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 	RecordIssuer(adminSlot, issuer);
 	pending.issuerImmunity = issuer.issuerImmunity;
 	pending.issuerSteamid64 = issuer.issuerSteamid64;
+	if (adminSlot >= 0)
+	{
+		m_issuers[IssuerKey(pending.authSuffix, type) + std::to_string(now)] = {issuer.issuerImmunity, issuer.issuerSteamid64};
+	}
 
 	const std::string note = "comm\t" + pending.authSuffix + "\t" + std::to_string(type) + "\t" + std::to_string(pending.ends) + "\t"
 							 + std::to_string(pending.issuerImmunity) + "\t" + std::to_string(pending.issuerSteamid64) + "\t" + pending.reason;
@@ -399,11 +410,15 @@ void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type)
 	long long now = (long long)std::time(nullptr);
 	const std::string targetMatch = g_CS2ADatabase.MatchAuth("authid", std::string(authid));
 
-	std::string query = str::Format("UPDATE %s_comms SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
-									"WHERE %s AND type = %d AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
-									g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now, targetMatch.c_str(), type, now);
+	// created, as in CS2ABanManager::Lift.
+	std::string query =
+		str::Format("UPDATE %s_comms SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
+					"WHERE %s AND type = %d AND created <= %lld AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
+					g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now, targetMatch.c_str(), type, now, now);
 
 	ForgetPending(rawSuffix, type);
+	const std::string issuerKey = IssuerKey(rawSuffix, type);
+	std::erase_if(m_issuers, [&issuerKey](const auto &entry) { return entry.first.compare(0, issuerKey.size(), issuerKey) == 0; });
 
 	// Otherwise the next reload or reconnect reads the row back and puts the block on again.
 	g_CS2AOfflineQueue.Submit(query, nullptr, "uncomm\t" + rawSuffix + "\t" + std::to_string(type));
@@ -444,7 +459,6 @@ bool CS2ACommManager::Apply(int targetSlot, int type, int minutes, const char *r
 								   : str::Format("%s \"%s\" (%s) for %d min. Reason: %s", mute ? "Muted" : "Gagged", target->name.c_str(),
 												 target->authid.c_str(), minutes, reason);
 	CS2A_LogAction(adminSlot, logMsg.c_str());
-	MMU_LOG_INFO("%s\n", logMsg.c_str());
 	return true;
 }
 
@@ -518,18 +532,18 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 	}
 
 	const BlockPhrases &phrases = kPhrases[applied - 1];
-	const std::string adminName = g_CS2APlayerManager.GetAdminName(adminSlot);
+	auto adminName = [adminSlot](int viewer) { return g_CS2APlayerManager.GetAdminName(adminSlot, viewer); };
 	if (minutes < 0)
 	{
 		CS2A_PrintToChatT(targetSlot, phrases.selfSession);
-		CS2A_ChatToAllT(phrases.allSession, adminName.c_str(), target->name.c_str());
+		CS2A_ChatToAllEach([&](int s) { CS2A_PrintToChatT(s, phrases.allSession, adminName(s).c_str(), target->name.c_str()); });
 	}
 	else if (minutes == 0)
 	{
 		CS2A_PrintToChatT(targetSlot, phrases.selfPermanent, CS2A_TranslateReason(targetSlot, why).c_str());
 		CS2A_ChatToAllEach(
 			[&](int s)
-			{ CS2A_PrintToChatT(s, phrases.allPermanent, adminName.c_str(), target->name.c_str(), CS2A_TranslateReason(s, why).c_str()); });
+			{ CS2A_PrintToChatT(s, phrases.allPermanent, adminName(s).c_str(), target->name.c_str(), CS2A_TranslateReason(s, why).c_str()); });
 	}
 	else
 	{
@@ -537,7 +551,7 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 		CS2A_ChatToAllEach(
 			[&](int s)
 			{
-				CS2A_PrintToChatT(s, phrases.all, adminName.c_str(), target->name.c_str(), CS2A_FormatDuration(s, minutes).c_str(),
+				CS2A_PrintToChatT(s, phrases.all, adminName(s).c_str(), target->name.c_str(), CS2A_FormatDuration(s, minutes).c_str(),
 								  CS2A_TranslateReason(s, why).c_str());
 			});
 	}
@@ -572,7 +586,9 @@ int CS2ACommManager::UnblockPlayer(int targetSlot, int types, int adminSlot, boo
 	if (lifted)
 	{
 		CS2A_PrintToChatT(targetSlot, kPhrases[lifted - 1].selfLift);
-		CS2A_ChatToAllT(kPhrases[lifted - 1].allLift, g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), target->name.c_str());
+		CS2A_ChatToAllEach(
+			[&](int s)
+			{ CS2A_PrintToChatT(s, kPhrases[lifted - 1].allLift, g_CS2APlayerManager.GetAdminName(adminSlot, s).c_str(), target->name.c_str()); });
 		g_CS2ADiscord.NotifyOnPlayer(ActionName(lifted, "Unsilence", "Unmute", "Ungag"), CS2ADiscord::Capture(adminSlot, targetSlot), nullptr, -1,
 									 CS2ADiscord::kColorLift);
 	}
@@ -660,7 +676,7 @@ void CS2ACommManager::ListComms(int callerSlot, const char *authid)
 	const char *prefix = g_CS2AConfig.database.prefix.c_str();
 
 	std::string query = str::Format("SELECT c.created, a.user, c.length, c.type, "
-									"c.RemoveType, c.reason, c.ends "
+									"c.RemoveType, c.reason, c.ends, c.aid, c.adminIp "
 									"FROM %s_comms c LEFT JOIN %s_admins a ON a.aid = c.aid "
 									"WHERE %s ORDER BY c.created DESC LIMIT 10",
 									prefix, prefix, g_CS2ADatabase.MatchAuth("c.authid", std::string(authid)).c_str());
@@ -677,7 +693,7 @@ void CS2ACommManager::ListComms(int callerSlot, const char *authid)
 		},
 		[callerSlot](ISQLResult *rs)
 		{
-			const char *admin = rs->GetString(1);
+			const std::string admin = CS2A_HistoryAdmin(callerSlot, rs->GetString(1), rs->GetInt(7), rs->GetString(8));
 			const int length = rs->GetInt(2);
 			int type = rs->GetInt(3);
 			const char *reason = rs->GetString(5);
@@ -685,10 +701,9 @@ void CS2ACommManager::ListComms(int callerSlot, const char *authid)
 			const std::string typeStr = (type == COMM_MUTE)  ? CS2A_Translate(callerSlot, "Mute")
 										: (type == COMM_GAG) ? CS2A_Translate(callerSlot, "Gag")
 															 : "?";
-			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(),
-								 admin ? admin : CS2A_Translate(callerSlot, "Console").c_str(), typeStr.c_str(),
-								 CS2A_FormatLength(callerSlot, length).c_str(), CS2A_HistoryStatus(rs->GetString(4), length, rs->GetInt64(6)),
-								 reason ? reason : "");
+			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(), admin.c_str(),
+								 typeStr.c_str(), CS2A_FormatLength(callerSlot, length).c_str(),
+								 CS2A_HistoryStatus(rs->GetString(4), length, rs->GetInt64(6)), reason ? reason : "");
 		},
 		[callerSlot, who]() { CS2A_ReplyToCommandT(callerSlot, "No comm blocks found for %s.\n", who.c_str()); });
 }

@@ -72,24 +72,28 @@ static void AnnounceTargets(int slot, const TargetResult &targets, int count, co
 		CS2A_ReplyToCommandT(slot, "No valid alive targets found.\n");
 		return;
 	}
-	const std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
 	const std::string label = targets.isMultiTarget ? std::to_string(count) + " players" : PlayerName(targets.slots[0]);
-	if (targets.isMultiTarget && weapon)
-	{
-		CS2A_ChatToAllT(manyPhrase, adminName.c_str(), weapon, count);
-	}
-	else if (targets.isMultiTarget)
-	{
-		CS2A_ChatToAllT(manyPhrase, adminName.c_str(), count);
-	}
-	else if (weapon)
-	{
-		CS2A_ChatToAllT(onePhrase, adminName.c_str(), weapon, label.c_str());
-	}
-	else
-	{
-		CS2A_ChatToAllT(onePhrase, adminName.c_str(), label.c_str());
-	}
+	CS2A_ChatToAllEach(
+		[&](int s)
+		{
+			const std::string adminName = g_CS2APlayerManager.GetAdminName(slot, s);
+			if (targets.isMultiTarget && weapon)
+			{
+				CS2A_PrintToChatT(s, manyPhrase, adminName.c_str(), weapon, count);
+			}
+			else if (targets.isMultiTarget)
+			{
+				CS2A_PrintToChatT(s, manyPhrase, adminName.c_str(), count);
+			}
+			else if (weapon)
+			{
+				CS2A_PrintToChatT(s, onePhrase, adminName.c_str(), weapon, label.c_str());
+			}
+			else
+			{
+				CS2A_PrintToChatT(s, onePhrase, adminName.c_str(), label.c_str());
+			}
+		});
 	CS2A_LogAction(slot, (logPrefix + label).c_str());
 	if (weapon)
 	{
@@ -123,17 +127,15 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 								 int slayed = ForEachTarget(slot, *args.Get("player"), targets,
 															[slot](int targetSlot)
 															{
-																if (!AlivePawn(targetSlot) || g_CS2AForwards.FireOnSlayPlayer(targetSlot, slot))
+																ConCommandRef killCmd("kill");
+																if (!killCmd.IsValidRef() || !AlivePawn(targetSlot)
+																	|| g_CS2AForwards.FireOnSlayPlayer(targetSlot, slot))
 																{
 																	return false;
 																}
-																ConCommandRef killCmd("kill");
-																if (killCmd.IsValidRef())
-																{
-																	CCommand killArgs;
-																	CCommandContext killCtx(CT_NO_TARGET, CPlayerSlot(targetSlot));
-																	g_pICvar->DispatchConCommand(killCmd, killCtx, killArgs);
-																}
+																CCommand killArgs;
+																CCommandContext killCtx(CT_NO_TARGET, CPlayerSlot(targetSlot));
+																g_pICvar->DispatchConCommand(killCmd, killCtx, killArgs);
 																return true;
 															});
 
@@ -266,11 +268,10 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 
 			const std::string message = CS2A_StripControlChars(*args.Get("message"));
 
-			std::string adminName = g_CS2APlayerManager.GetAdminName(slot);
 			PlayerInfo *targetPlayer = g_CS2APlayerManager.Get(target);
 			std::string targetName = targetPlayer ? targetPlayer->name : "Unknown";
 
-			CS2A_PrintToChatT(target, "[PM from %s] %s\n", adminName.c_str(), message.c_str());
+			CS2A_PrintToChatT(target, "[PM from %s] %s\n", g_CS2APlayerManager.GetAdminName(slot, target).c_str(), message.c_str());
 
 			if (slot >= 0)
 			{
@@ -286,7 +287,8 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 
 				if (g_CS2AAdminManager.PlayerHasFlag(i, CS2ADMIN_FLAG_GENERIC))
 				{
-					CS2A_PrintToChatT(i, "[PM %s -> %s] %s\n", adminName.c_str(), targetName.c_str(), message.c_str());
+					CS2A_PrintToChatT(i, "[PM %s -> %s] %s\n", g_CS2APlayerManager.GetAdminName(slot, i).c_str(), targetName.c_str(),
+									  message.c_str());
 				}
 			}
 

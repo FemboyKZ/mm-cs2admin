@@ -4,6 +4,7 @@
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
+#include "src/lang/translations.h"
 #include "src/player/player_manager.h"
 #include "src/utils/print_utils.h"
 
@@ -129,9 +130,9 @@ std::string CS2A_GetAdminIP(int adminSlot)
 
 void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 {
+	MMU_LOG_INFO("%s: %s\n", g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), message ? message : "");
 	if (!g_CS2ADatabase.IsConnected())
 	{
-		MMU_LOG_INFO("Log (no DB): %s\n", message ? message : "");
 		return;
 	}
 
@@ -188,6 +189,15 @@ void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<vo
 								 none();
 							 }
 						 });
+}
+
+std::string CS2A_HistoryAdmin(int viewerSlot, const char *user, int aid, const char *adminIp)
+{
+	if (aid != 0 && user)
+	{
+		return user;
+	}
+	return CS2A_Translate(viewerSlot, aid == 0 && (!adminIp || !*adminIp) ? "Console" : "Unknown");
 }
 
 const char *CS2A_HistoryStatus(const char *removeType, int length, long long ends)

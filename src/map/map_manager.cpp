@@ -79,8 +79,9 @@ void CS2AMapManager::ScanLocalMaps()
 		return;
 	}
 
-	for (const auto &entry : it)
+	for (const fs::directory_iterator end; !ec && it != end; it.increment(ec))
 	{
+		const fs::directory_entry &entry = *it;
 		std::error_code ec2;
 		if (!entry.is_regular_file(ec2))
 		{

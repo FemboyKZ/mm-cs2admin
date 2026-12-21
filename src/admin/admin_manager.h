@@ -66,7 +66,7 @@ public:
 	static void MergeInto(AdminEntry &into, const AdminEntry &from);
 	static void MergeInto(AdminGroup &into, const AdminGroup &from);
 
-	// Check if a flag set includes a specific flag (root always passes)
+	// Check if a flag set includes any of the flags (root always passes)
 	static bool HasFlag(uint32_t playerFlags, uint32_t requiredFlag);
 
 	// Reload everything (flatfile + DB). Called on mm_admin_reload, map change, etc.

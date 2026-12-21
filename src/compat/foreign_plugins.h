@@ -45,6 +45,9 @@ public:
 private:
 	const char *m_chatOwner = nullptr;
 	const char *m_clanTagOwner = nullptr;
+	// They own it and our config asks for it too.
+	bool m_chatConflict = false;
+	bool m_clanTagConflict = false;
 	ICS2KZ *m_cs2kz = nullptr;
 };
 

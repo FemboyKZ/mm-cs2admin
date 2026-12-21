@@ -57,11 +57,12 @@ namespace
 		std::vector<RawTag> raw;
 	};
 
+	// Any case, like !tag.
 	RawTag &FindOrCreate(TagLoadCtx &ctx, const std::string &id)
 	{
 		for (RawTag &t : ctx.raw)
 		{
-			if (t.id == id)
+			if (str::ToLower(t.id) == str::ToLower(id))
 			{
 				return t;
 			}
@@ -645,22 +646,8 @@ void CS2ATagManager::SavePlayerPref(int slot)
 		return;
 	}
 
-	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-	std::string escapedId = g_CS2ADatabase.Escape(m_selected[slot].c_str());
-
-	std::string query;
-	if (g_CS2ADatabase.IsSQLite())
-	{
-		query = str::Format("INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
-							"ON CONFLICT(steamid64) DO UPDATE SET tag_id = excluded.tag_id, disabled = excluded.disabled",
-							prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
-	}
-	else
-	{
-		query = str::Format("INSERT INTO %s_cs2a_tagprefs (steamid64, tag_id, disabled) VALUES (%llu, '%s', %d) "
-							"ON DUPLICATE KEY UPDATE tag_id = VALUES(tag_id), disabled = VALUES(disabled)",
-							prefix, (unsigned long long)player->steamid64, escapedId.c_str(), m_tagDisabled[slot] ? 1 : 0);
-	}
-
+	const std::string values = str::Format("%llu, '%s', %d", (unsigned long long)player->steamid64,
+										   g_CS2ADatabase.Escape(m_selected[slot].c_str()).c_str(), m_tagDisabled[slot] ? 1 : 0);
+	const std::string query = g_CS2ADatabase.Upsert(g_CS2AConfig.database.prefix + "_cs2a_tagprefs", "steamid64", "tag_id, disabled", values);
 	g_CS2ADatabase.Query(query.c_str(), nullptr);
 }

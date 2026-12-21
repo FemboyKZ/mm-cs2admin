@@ -29,6 +29,8 @@ struct PlayerInfo : mmu::Player
 	int chatMessageCount = 0;
 
 	bool sleuthChecked = false;
+	// A ban, comm or sleuth query failed, CS2APlugin asks again.
+	bool checkFailed = false;
 };
 
 // Disconnected player record for !listdc
@@ -54,8 +56,8 @@ public:
 	// The player in `slot` if it is still `steamid64`, for an answer that arrives after the slot may have changed hands.
 	PlayerInfo *GetHeldBy(int slot, uint64_t steamid64);
 
-	// Get admin's display name for announcements (returns "Console" for console)
-	std::string GetAdminName(int adminSlot);
+	// Get admin's display name for announcements ("Console" for console, in the viewer's language)
+	std::string GetAdminName(int adminSlot, int viewerSlot = -1);
 
 	// Disconnected player tracking
 	void AddDisconnectedPlayer(const PlayerInfo &player);

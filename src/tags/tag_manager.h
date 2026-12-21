@@ -44,7 +44,7 @@ public:
 	// Registers on our own forwards, whose Shutdown undoes it.
 	void Init();
 
-	// Load configs/tags.cfg, replacing whatever was loaded before.
+	// Load cfg/cs2admin/tags.cfg, replacing whatever was loaded before.
 	void LoadTags();
 
 	// Tags this player matches, best first. Empty when they match none.

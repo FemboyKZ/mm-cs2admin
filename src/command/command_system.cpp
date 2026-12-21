@@ -103,7 +103,7 @@ bool CS2ACommandSystem::IsCommandLine(const std::string &message) const
 		return false;
 	}
 	auto it = m_commands.find(cmd.name);
-	return it != m_commands.end() && !Hidden(it->first);
+	return it != m_commands.end() && !Yielded(it->first);
 }
 
 bool CS2ACommandSystem::ProcessChatMessage(int slot, const char *message, bool &silent)
@@ -121,7 +121,7 @@ bool CS2ACommandSystem::ProcessChatMessage(int slot, const char *message, bool &
 	}
 
 	auto it = m_commands.find(cmd.name);
-	if (it == m_commands.end() || Hidden(it->first))
+	if (it == m_commands.end() || Yielded(it->first))
 	{
 		return false;
 	}
@@ -154,7 +154,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						cmds.reserve(m_commands.size());
 						for (const auto &pair : m_commands)
 						{
-							if (!Hidden(pair.first) && CanUse(slot, pair.first, pair.second))
+							if (!Yielded(pair.first) && CanUse(slot, pair.first, pair.second))
 							{
 								cmds.push_back(pair.first);
 							}
@@ -193,7 +193,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 						std::vector<std::string> matches;
 						for (const auto &pair : m_commands)
 						{
-							if (pair.first.find(search) != std::string::npos && !Hidden(pair.first) && CanUse(slot, pair.first, pair.second))
+							if (pair.first.find(search) != std::string::npos && !Yielded(pair.first) && CanUse(slot, pair.first, pair.second))
 							{
 								matches.push_back(pair.first);
 							}

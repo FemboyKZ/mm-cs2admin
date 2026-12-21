@@ -6,6 +6,7 @@
 
 #include <string>
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 // Comm punishment types for mute/gag DB entries
@@ -18,7 +19,6 @@ enum CommPunishType
 };
 
 class ISQLQuery;
-struct PlayerInfo;
 
 class CS2ACommManager
 {
@@ -95,6 +95,15 @@ private:
 	void ForgetPending(const std::string &authSuffix, int type);
 
 	PendingStore<PendingComm> m_pendingComms;
+
+	struct Issuer
+	{
+		int immunity = 0;
+		uint64_t steamid64 = 0;
+	};
+
+	// Who placed a block, by authid suffix, type and created. A row has no aid for a flat-file admin.
+	std::unordered_map<std::string, Issuer> m_issuers;
 
 	// Bumped whenever an admin applies or lifts a block, so an older VerifyComms answer can be dropped.
 	uint32_t m_commGeneration[MAXPLAYERS] = {};

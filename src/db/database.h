@@ -64,6 +64,11 @@ public:
 	std::string MatchAuth(const char *column, uint64_t steamid64);
 	std::string MatchAuth(const char *column, const std::string &authid);
 
+	std::string Upsert(const std::string &table, const char *keys, const char *columns, const std::string &values) const
+	{
+		return m_conn.Upsert(table, keys, columns, values);
+	}
+
 	// Create database schema tables if they don't exist.
 	void CreateSchema();
 

@@ -101,20 +101,10 @@ void CS2APlayerManager::AddDisconnectedPlayer(const PlayerInfo &player)
 	m_disconnected.push_back(dc);
 }
 
-std::string CS2APlayerManager::GetAdminName(int adminSlot)
+std::string CS2APlayerManager::GetAdminName(int adminSlot, int viewerSlot)
 {
-	if (adminSlot < 0)
-	{
-		return "Console";
-	}
-
 	PlayerInfo *admin = Get(adminSlot);
-	if (admin)
-	{
-		return admin->name;
-	}
-
-	return "Console";
+	return admin ? admin->name : CS2A_Translate(viewerSlot, "Console");
 }
 
 static TargetResult FindTargets(int callerSlot, const char *pattern, mmu::TargetMode mode)

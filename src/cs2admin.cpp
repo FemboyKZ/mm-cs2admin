@@ -354,27 +354,33 @@ void CS2APlugin::RecheckConnectedPlayers()
 {
 	for (int i = 0; i < MAXPLAYERS; i++)
 	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(i);
-		if (!p || p->fakePlayer || !p->inGame)
-		{
-			continue;
-		}
-
-		// A player who joined while the DB was down has no stored tag pick either.
-		g_CS2ATagManager.LoadPlayerPref(i, p->steamid64);
-
-		g_CS2ABanManager.EnforceBan(i, p->steamid64, p->ip.c_str(),
-									[i, steamid64 = p->steamid64]()
-									{
-										g_CS2ACommManager.VerifyComms(i, steamid64);
-										// Authorized while the DB was down.
-										PlayerInfo *player = g_CS2APlayerManager.GetHeldBy(i, steamid64);
-										if (player && player->authenticated && !player->sleuthChecked)
-										{
-											g_CS2ABanManager.CheckSleuth(i, steamid64, player->ip.c_str());
-										}
-									});
+		RecheckPlayer(i);
 	}
+}
+
+void CS2APlugin::RecheckPlayer(int slot)
+{
+	PlayerInfo *p = g_CS2APlayerManager.Get(slot);
+	if (!p || p->fakePlayer || !p->inGame)
+	{
+		return;
+	}
+	p->checkFailed = false;
+
+	// A player who joined while the DB was down has no stored tag pick either.
+	g_CS2ATagManager.LoadPlayerPref(slot, p->steamid64);
+
+	g_CS2ABanManager.EnforceBan(slot, p->steamid64, p->ip.c_str(),
+								[slot, steamid64 = p->steamid64]()
+								{
+									g_CS2ACommManager.VerifyComms(slot, steamid64);
+									// Authorized while the DB was down.
+									PlayerInfo *player = g_CS2APlayerManager.GetHeldBy(slot, steamid64);
+									if (player && player->authenticated && !player->sleuthChecked)
+									{
+										g_CS2ABanManager.CheckSleuth(slot, steamid64, player->ip.c_str());
+									}
+								});
 }
 
 void CS2APlugin::AllPluginsLoaded()
@@ -880,6 +886,19 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 		g_CS2AAdminManager.RetryStuckReload();
 	}
 
+	if (now >= m_flNextCheckRetry)
+	{
+		m_flNextCheckRetry = now + 30.0;
+		for (int i = 0; g_CS2ADatabase.IsConnected() && i < MAXPLAYERS; i++)
+		{
+			const PlayerInfo *player = g_CS2APlayerManager.Get(i);
+			if (player && player->checkFailed)
+			{
+				RecheckPlayer(i);
+			}
+		}
+	}
+
 	// Process offline queue (every processQueueMinutes minutes)
 	if (now >= m_flNextQueueProcess)
 	{
@@ -921,6 +940,8 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 				{
 					m_bReconnectGaveUp = true;
 					MMU_LOG_WARN("Database reconnection failed after %d attempts. Giving up and running offline.\n", maxAttempts);
+					CS2A_ChatToAdminsT("The database is unreachable and no longer retried. Stored bans and blocks are not enforced until "
+									   "mm_admin_reload.\n");
 				}
 			});
 	}

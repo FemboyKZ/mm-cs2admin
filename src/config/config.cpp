@@ -4,8 +4,8 @@
 #include "utils/chat_colors.h"
 #include "utils/kv_parser.h"
 #include "src/common.h"
+#include <algorithm>
 #include <cctype>
-#include <cstdlib>
 
 CS2AConfig g_CS2AConfig;
 
@@ -15,8 +15,22 @@ static std::string ColorTag(const std::string &value)
 	return (value.empty() || value[0] == '{') ? value : "{" + value + "}";
 }
 
+static void ApplyFloatValue(const std::string &key, const std::string &value, float &out)
+{
+	double number = 0.0;
+	if (mmu::ParseNumber(str::Trim(value), number))
+	{
+		out = static_cast<float>(number);
+	}
+	else
+	{
+		MMU_LOG_WARN("%s: '%s' isn't a number.\n", key.c_str(), value.c_str());
+	}
+}
+
 static void ConfigHandler(const std::string &section, const std::string &key, const std::string &value, void *userdata)
 {
+	using namespace mmu::config;
 	CS2AConfig *cfg = static_cast<CS2AConfig *>(userdata);
 	std::string sec = str::ToLower(section);
 	std::string k = str::ToLower(key);
@@ -54,67 +68,51 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 		}
 		else if (k == "addban")
 		{
-			cfg->general.addban = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.addban);
 		}
 		else if (k == "unban")
 		{
-			cfg->general.unban = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.unban);
 		}
 		else if (k == "retrytime")
 		{
-			float v = static_cast<float>(std::atof(value.c_str()));
-			if (v < 15.0f)
-			{
-				v = 15.0f;
-			}
-			if (v > 60.0f)
-			{
-				v = 60.0f;
-			}
-			cfg->general.retryTime = v;
+			ApplyFloatValue(key, value, cfg->general.retryTime);
+			cfg->general.retryTime = std::clamp(cfg->general.retryTime, 15.0f, 60.0f);
 		}
 		else if (k == "maxreconnectattempts")
 		{
-			int v = std::atoi(value.c_str());
-			if (v < 0)
-			{
-				v = 0;
-			}
-			cfg->general.maxReconnectAttempts = v;
+			ApplyIntValue(key, value, cfg->general.maxReconnectAttempts);
+			cfg->general.maxReconnectAttempts = std::max(cfg->general.maxReconnectAttempts, 0);
 		}
 		else if (k == "processqueueminutes" || k == "processqueuetime")
 		{
 			// Zero or less would rescan the queue every frame.
-			int v = std::atoi(value.c_str());
-			if (v < 1)
-			{
-				v = 1;
-			}
-			cfg->general.processQueueMinutes = v;
+			ApplyIntValue(key, value, cfg->general.processQueueMinutes);
+			cfg->general.processQueueMinutes = std::max(cfg->general.processQueueMinutes, 1);
 		}
 		else if (k == "workshopdownloadtimeout")
 		{
-			cfg->general.workshopDownloadTimeout = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->general.workshopDownloadTimeout);
 		}
 		else if (k == "autoaddserver")
 		{
-			cfg->general.autoAddServer = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.autoAddServer);
 		}
 		else if (k == "backupconfigs")
 		{
-			cfg->general.backupConfigs = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.backupConfigs);
 		}
 		else if (k == "adminsenabled" || k == "enableadmins")
 		{
-			cfg->general.adminsEnabled = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.adminsEnabled);
 		}
 		else if (k == "requiresitelogin")
 		{
-			cfg->general.requireSiteLogin = (value != "0");
+			ApplyBoolValue(key, value, cfg->general.requireSiteLogin);
 		}
 		else if (k == "serverid")
 		{
-			cfg->general.serverId = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->general.serverId);
 		}
 		else
 		{
@@ -137,19 +135,19 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "defaultminutes" || k == "defaulttime")
 		{
-			cfg->comms.defaultMinutes = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->comms.defaultMinutes);
 		}
 		else if (k == "disableunblockimmunitycheck")
 		{
-			cfg->comms.disableUnblockImmunityCheck = (value != "0");
+			ApplyBoolValue(key, value, cfg->comms.disableUnblockImmunityCheck);
 		}
 		else if (k == "consoleimmunity")
 		{
-			cfg->comms.consoleImmunity = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->comms.consoleImmunity);
 		}
 		else if (k == "maxminutes" || k == "maxlength")
 		{
-			cfg->comms.maxMinutes = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->comms.maxMinutes);
 		}
 		else
 		{
@@ -160,7 +158,7 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "printcheckonconnect")
 		{
-			cfg->checker.printCheckOnConnect = (value != "0");
+			ApplyBoolValue(key, value, cfg->checker.printCheckOnConnect);
 		}
 		else
 		{
@@ -171,11 +169,11 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "cooldown")
 		{
-			cfg->report.cooldown = static_cast<float>(std::atof(value.c_str()));
+			ApplyFloatValue(key, value, cfg->report.cooldown);
 		}
 		else if (k == "minlength")
 		{
-			cfg->report.minLength = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->report.minLength);
 		}
 		else
 		{
@@ -186,31 +184,31 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "action" || k == "actions")
 		{
-			cfg->sleuth.action = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->sleuth.action);
 		}
 		else if (k == "banminutes" || k == "duration")
 		{
-			cfg->sleuth.banMinutes = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->sleuth.banMinutes);
 		}
 		else if (k == "maxbans" || k == "bansallowed")
 		{
-			cfg->sleuth.maxBans = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->sleuth.maxBans);
 		}
 		else if (k == "bantype")
 		{
-			cfg->sleuth.banType = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->sleuth.banType);
 		}
 		else if (k == "adminbypass")
 		{
-			cfg->sleuth.adminBypass = (value != "0");
+			ApplyBoolValue(key, value, cfg->sleuth.adminBypass);
 		}
 		else if (k == "excludeold")
 		{
-			cfg->sleuth.excludeOld = (value != "0");
+			ApplyBoolValue(key, value, cfg->sleuth.excludeOld);
 		}
 		else if (k == "excludetime")
 		{
-			cfg->sleuth.excludeTime = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->sleuth.excludeTime);
 		}
 		else
 		{
@@ -236,15 +234,15 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "cooldown")
 		{
-			cfg->chatFlood.cooldown = static_cast<float>(std::atof(value.c_str()));
+			ApplyFloatValue(key, value, cfg->chatFlood.cooldown);
 		}
 		else if (k == "maxmessages")
 		{
-			cfg->chatFlood.maxMessages = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->chatFlood.maxMessages);
 		}
 		else if (k == "gagminutes" || k == "muteminutes" || k == "muteduration")
 		{
-			cfg->chatFlood.gagMinutes = std::atoi(value.c_str());
+			ApplyIntValue(key, value, cfg->chatFlood.gagMinutes);
 		}
 		else
 		{
@@ -255,15 +253,15 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "chatownership")
 		{
-			cfg->tags.chatOwnership = (value != "0");
+			ApplyBoolValue(key, value, cfg->tags.chatOwnership);
 		}
 		else if (k == "chattags")
 		{
-			cfg->tags.chatTags = (value != "0");
+			ApplyBoolValue(key, value, cfg->tags.chatTags);
 		}
 		else if (k == "leaderboardtags")
 		{
-			cfg->tags.leaderboardTags = (value != "0");
+			ApplyBoolValue(key, value, cfg->tags.leaderboardTags);
 		}
 		else if (k == "format")
 		{

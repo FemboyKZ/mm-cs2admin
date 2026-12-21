@@ -63,12 +63,18 @@ namespace
 		char path[512];
 		snprintf(path, sizeof(path), "%s/cfg/cs2kz-server-config.txt", g_SMAPI->GetBaseDir());
 
+		static bool warned = false;
 		ChatOptionSearch search;
 		if (!kv::LoadFile(path, ChatOptionHandler, &search))
 		{
-			MMU_LOG_WARN("%s is loaded but %s could not be read. Assuming it renders chat.\n", kCs2kz, path);
+			if (!warned)
+			{
+				MMU_LOG_WARN("%s is loaded but %s could not be read. Assuming it renders chat.\n", kCs2kz, path);
+			}
+			warned = true;
 			return true;
 		}
+		warned = false;
 		return search.found ? search.value : true;
 	}
 
@@ -135,31 +141,29 @@ void CS2AForeignPlugins::Refresh(PluginId unloading)
 		}
 	}
 
-	if (m_chatOwner != previousChat)
+	const bool chatConflict = m_chatOwner && g_CS2AConfig.tags.chatOwnership;
+	if (chatConflict && !m_chatConflict)
 	{
-		if (m_chatOwner && g_CS2AConfig.tags.chatOwnership)
-		{
-			MMU_LOG_WARN("%s renders player chat. Set overridePlayerChat to false in its config to disable it.\n", m_chatOwner);
-		}
-		else if (!m_chatOwner && previousChat)
-		{
-			MMU_LOG_INFO("%s no longer renders chat. Chat tags follow the Tags config again.\n", previousChat);
-		}
+		MMU_LOG_WARN("%s renders player chat. Set overridePlayerChat to false in its config to disable it.\n", m_chatOwner);
 	}
+	else if (!m_chatOwner && previousChat)
+	{
+		MMU_LOG_INFO("%s no longer renders chat. Chat tags follow the Tags config again.\n", previousChat);
+	}
+	m_chatConflict = chatConflict;
 
-	if (m_clanTagOwner != previousClanTag)
+	const bool clanTagConflict = m_clanTagOwner && g_CS2AConfig.tags.leaderboardTags;
+	if (clanTagConflict && !m_clanTagConflict)
 	{
-		if (m_clanTagOwner && g_CS2AConfig.tags.leaderboardTags)
-		{
-			MMU_LOG_WARN("%s writes the scoreboard clan tag for its ranks, so leaderboard tags stay off. Set the "
-						 "kz_profile_clantag_enabled convar to 0 to disable it.\n",
-						 m_clanTagOwner);
-		}
-		else if (!m_clanTagOwner && previousClanTag)
-		{
-			MMU_LOG_INFO("%s no longer writes the clan tag. Leaderboard tags follow the Tags config again.\n", previousClanTag);
-		}
+		MMU_LOG_WARN("%s writes the scoreboard clan tag for its ranks, so leaderboard tags stay off. Set the "
+					 "kz_profile_clantag_enabled convar to 0 to disable it.\n",
+					 m_clanTagOwner);
 	}
+	else if (!m_clanTagOwner && previousClanTag)
+	{
+		MMU_LOG_INFO("%s no longer writes the clan tag. Leaderboard tags follow the Tags config again.\n", previousClanTag);
+	}
+	m_clanTagConflict = clanTagConflict;
 
 	// Either put our tags up or hand the scoreboard back, without waiting for players to reconnect.
 	// A cs2kz that came back knows nothing of the overrides we gave the old instance, so those need re-pushing too.

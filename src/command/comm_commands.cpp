@@ -30,6 +30,10 @@ static bool ParseBlockArgs(int slot, const mmu::Args &args, int &minutes, std::s
 	{
 		int defaultTime = g_CS2AConfig.comms.defaultMinutes;
 		minutes = defaultTime < 0 ? -1 : (defaultTime == 0 ? 30 : defaultTime);
+		if (minutes >= 0 && !g_CS2ACommManager.IsAllowedLength(slot, minutes))
+		{
+			minutes = g_CS2AConfig.comms.maxMinutes;
+		}
 	}
 
 	if (minutes >= 0 && !g_CS2ACommManager.IsAllowedLength(slot, minutes))

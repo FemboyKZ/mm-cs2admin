@@ -22,6 +22,7 @@ std::string CS2A_AdminAidSql(int adminSlot);
 // Get admin's IP for DB logging (returns "" for console)
 std::string CS2A_GetAdminIP(int adminSlot);
 
+// To the server log and <prefix>_log.
 void CS2A_LogAction(int adminSlot, const char *message, const char *title = "Admin Command");
 
 // Nothing is called back without a database.
@@ -30,6 +31,9 @@ void CS2A_CheckHistory(uint64_t steamid64, const char *ip, std::function<void(in
 // Nothing is printed once the caller's slot changed hands.
 void CS2A_ListHistory(int callerSlot, const std::string &query, std::function<void()> header, std::function<void(ISQLResult *row)> row,
 					  std::function<void()> none);
+
+// Who placed a history row. An admin missing from <prefix>_admins has aid 0 like the console, but an IP.
+std::string CS2A_HistoryAdmin(int viewerSlot, const char *user, int aid, const char *adminIp);
 
 // A history row's R column: its RemoveType, E for one that ran out (as SourceBans marks it), else blank.
 const char *CS2A_HistoryStatus(const char *removeType, int length, long long ends);

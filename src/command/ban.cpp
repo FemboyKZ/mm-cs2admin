@@ -1,4 +1,5 @@
 #include "util.h"
+#include "history.h"
 
 #include "src/admin/manager.h"
 #include "src/ban/manager.h"
@@ -7,7 +8,7 @@
 #include "src/menu/admin.h"
 #include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 using namespace cmdutil;
 using namespace menuflow;
@@ -75,6 +76,17 @@ static bool ParseBanTime(int slot, const std::string &arg, int &minutes)
 	return true;
 }
 
+// False after replying.
+static bool DatabaseAvailable(int slot)
+{
+	if (!g_CS2ADatabase.AcceptsWrites())
+	{
+		CS2A_ReplyToCommandT(slot, "Database not available.\n");
+		return false;
+	}
+	return true;
+}
+
 void RegisterBanCommands(CS2ACommandSystem &commands)
 {
 	// !ban <target> time=<time> [reason=]
@@ -124,9 +136,8 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
-								 if (!g_CS2ADatabase.IsInitialized())
+								 if (!DatabaseAvailable(slot))
 								 {
-									 CS2A_ReplyToCommandT(slot, "Database not available.\n");
 									 return;
 								 }
 
@@ -221,6 +232,10 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
+								 if (!DatabaseAvailable(slot))
+								 {
+									 return;
+								 }
 								 const std::string reason = args.GetOr("reason", "");
 
 								 // Online: the full ban path, kick and announcement included. Not via !ban, the caller may lack its flag.
@@ -285,6 +300,10 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 
 								 int time = 0;
 								 if (!ParseBanTime(slot, *args.Get("time"), time))
+								 {
+									 return;
+								 }
+								 if (!DatabaseAvailable(slot))
 								 {
 									 return;
 								 }
@@ -358,7 +377,7 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 							 });
 
 	// !listbans <target>
-	commands.RegisterCommand("listbans", "basebans", CS2ADMIN_FLAG_BAN, kTargetKey, "Usage: !listbans <target|steamid>\n",
+	commands.RegisterCommand("listbans", "basebans", CS2ADMIN_FLAG_BAN, kTargetKey, "Usage: !listbans <target|steamid|ip>\n",
 							 [](int slot, const mmu::Args &args)
 							 {
 								 if (args.Empty())
@@ -372,10 +391,18 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
-								 std::string authid;
-								 if (ResolveHistoryTarget(slot, *args.Get("player"), authid))
+								 const std::string &who = *args.Get("player");
+								 if (IsValidIPv4(who.c_str()))
 								 {
-									 g_CS2ABanManager.ListBans(slot, authid.c_str());
+									 CS2A_ListBans(slot, "", who);
+									 return;
+								 }
+								 std::string authid;
+								 if (ResolveHistoryTarget(slot, who, authid))
+								 {
+									 const PlayerInfo *online =
+										 g_CS2APlayerManager.Get(g_CS2APlayerManager.FindSlotBySteamID64(ParseSteamID64(authid)));
+									 CS2A_ListBans(slot, authid, online ? online->ip : "");
 								 }
 							 });
 

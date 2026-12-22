@@ -1,8 +1,7 @@
-#ifndef _INCLUDE_CS2A_PRINT_UTILS_H_
-#define _INCLUDE_CS2A_PRINT_UTILS_H_
+#ifndef _INCLUDE_CS2A_PRINT_H_
+#define _INCLUDE_CS2A_PRINT_H_
 
 #include <functional>
-#include <string>
 
 // Helper: send a console message to a specific player.
 void CS2A_PrintToClient(int slot, const char *fmt, ...);
@@ -21,4 +20,4 @@ void CS2A_ReplyToCommandT(int slot, const char *phrase, ...);
 // CS2A_ChatToAllT with arguments in each recipient's language. `send` runs per human, then for -1, the server console.
 void CS2A_ChatToAllEach(const std::function<void(int slot)> &send);
 
-#endif //_INCLUDE_CS2A_PRINT_UTILS_H_
+#endif // _INCLUDE_CS2A_PRINT_H_

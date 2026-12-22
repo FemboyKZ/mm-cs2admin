@@ -7,10 +7,7 @@
 #include "sdk/plugin_globals.h"
 
 #include <algorithm>
-#include <cstdint>
-#include <cstring>
 #include <string>
-#include <cstdio>
 
 // Plugin-specific engine interfaces. Shared ones live in sdk/plugin_globals.h.
 class IFileSystem;
@@ -23,7 +20,6 @@ extern CGameEntitySystem *g_pEntitySystem;
 // SteamID conversion utilities
 #include "utils/steamid.h"
 
-// CGlobalVars accessor, only valid during active game
 #include "game/print.h"
 
 inline std::string CS2A_GamePath(const std::string &relative)

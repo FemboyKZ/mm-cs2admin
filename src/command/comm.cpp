@@ -1,12 +1,14 @@
 #include "util.h"
+#include "history.h"
 
 #include "utils/str.h"
 #include "src/comm/manager.h"
 #include "src/config/config.h"
+#include "src/lang/translations.h"
 #include "src/menu/admin.h"
 #include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 using namespace cmdutil;
 using namespace menuflow;
@@ -56,6 +58,51 @@ static bool CheckCanLift(int slot, int target, int types)
 		return false;
 	}
 	return true;
+}
+
+static void PrintCommsStatus(int targetSlot, int callerSlot)
+{
+	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
+	if (!target)
+	{
+		CS2A_ReplyToCommandT(callerSlot, "Invalid target.\n");
+		return;
+	}
+
+	CS2A_ReplyToCommandT(callerSlot, "Comm status for \"%s\" (%s):\n", target->name.c_str(), target->authid.c_str());
+
+	struct StatusPhrases
+	{
+		const char *session;
+		const char *timed;
+		const char *permanent;
+		const char *none;
+	};
+
+	static const StatusPhrases kStatus[] = {
+		{"  Muted: Session only. Reason: %s\n", "  Muted: %s remaining. Reason: %s\n", "  Muted: Permanent. Reason: %s\n", "  Muted: No\n"},
+		{"  Gagged: Session only. Reason: %s\n", "  Gagged: %s remaining. Reason: %s\n", "  Gagged: Permanent. Reason: %s\n", "  Gagged: No\n"},
+	};
+
+	for (int type : {COMM_MUTE, COMM_GAG})
+	{
+		const CommBlock &block = type == COMM_MUTE ? target->mute : target->gag;
+		const StatusPhrases &phrases = kStatus[type - 1];
+		if (!block.active)
+		{
+			CS2A_ReplyToCommandT(callerSlot, phrases.none);
+		}
+		else if (block.expires > 0.0)
+		{
+			CS2A_ReplyToCommandT(callerSlot, phrases.timed, CS2A_FormatRemaining(callerSlot, block.expires - Plat_FloatTime()).c_str(),
+								 CS2A_TranslateReason(callerSlot, block.reason).c_str());
+		}
+		else
+		{
+			CS2A_ReplyToCommandT(callerSlot, block.session ? phrases.session : phrases.permanent,
+								 CS2A_TranslateReason(callerSlot, block.reason).c_str());
+		}
+	}
 }
 
 namespace
@@ -194,7 +241,7 @@ void RegisterCommCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
-								 g_CS2ACommManager.PrintCommsStatus(target, slot);
+								 PrintCommsStatus(target, slot);
 							 });
 
 	// !listcomms <target>
@@ -215,7 +262,7 @@ void RegisterCommCommands(CS2ACommandSystem &commands)
 								 std::string authid;
 								 if (ResolveHistoryTarget(slot, *args.Get("player"), authid))
 								 {
-									 g_CS2ACommManager.ListComms(slot, authid.c_str());
+									 CS2A_ListComms(slot, authid);
 								 }
 							 });
 }

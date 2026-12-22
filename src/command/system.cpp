@@ -8,7 +8,7 @@
 #include "src/config/config.h"
 #include "src/lang/translations.h"
 #include "src/player/manager.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 #include <tier0/icvar.h>
 
@@ -171,7 +171,7 @@ void CS2ACommandSystem::RegisterBuiltinCommands()
 					{
 						if (args.Empty())
 						{
-							g_CS2ACommandSystem.ReplyUsage(slot, "find");
+							ReplyUsage(slot, "find");
 							return;
 						}
 
@@ -228,10 +228,10 @@ static void ConsoleCommandCallback(const CCommandContext &context, const CComman
 	}
 
 	// Not args[i], the engine tokenizer would cut a SteamID apart at its colons.
-	g_CS2ACommandSystem.DispatchConsoleLine(cmdName.c_str(), args.ArgS(), slot);
+	g_CS2ACommandSystem.DispatchLine(cmdName.c_str(), args.ArgS(), slot);
 }
 
-void CS2ACommandSystem::DispatchConsoleCommand(const char *cmdName, const mmu::Args &args, int slot)
+void CS2ACommandSystem::Dispatch(const char *cmdName, const mmu::Args &args, int slot)
 {
 	auto it = m_commands.find(str::ToLower(cmdName));
 	if (it == m_commands.end())
@@ -242,7 +242,7 @@ void CS2ACommandSystem::DispatchConsoleCommand(const char *cmdName, const mmu::A
 	Run(it->first, it->second, slot, args);
 }
 
-void CS2ACommandSystem::DispatchConsoleLine(const char *cmdName, const std::string &line, int slot)
+void CS2ACommandSystem::DispatchLine(const char *cmdName, const std::string &line, int slot)
 {
 	auto it = m_commands.find(str::ToLower(cmdName));
 	if (it == m_commands.end())

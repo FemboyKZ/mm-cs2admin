@@ -35,20 +35,25 @@ uint32_t CS2AAdminManager::FlagsFromString(const char *flagStr)
 	return flags;
 }
 
+uint32_t CS2AAdminManager::CheckedFlags(const char *flagStr, const std::string &where)
+{
+	for (const char *p = flagStr; *p; ++p)
+	{
+		if (!((*p >= 'a' && *p <= 't') || *p == 'z'))
+		{
+			MMU_LOG_WARN("%s has an unknown flag '%c' in \"%s\".\n", where.c_str(), *p, flagStr);
+		}
+	}
+	return FlagsFromString(flagStr);
+}
+
 uint32_t CS2AAdminManager::OverrideFlags(const char *flagStr, const std::string &name)
 {
 	if (!flagStr || !*flagStr)
 	{
 		return CS2ADMIN_FLAG_NONE;
 	}
-	for (const char *p = flagStr; *p; ++p)
-	{
-		if (!((*p >= 'a' && *p <= 't') || *p == 'z'))
-		{
-			MMU_LOG_WARN("Override \"%s\" has an unknown flag '%c' in \"%s\".\n", name.c_str(), *p, flagStr);
-		}
-	}
-	const uint32_t flags = FlagsFromString(flagStr);
+	const uint32_t flags = CheckedFlags(flagStr, "Override \"" + name + "\"");
 	if (flags == 0)
 	{
 		MMU_LOG_WARN("Override \"%s\" has no known flag, it needs root.\n", name.c_str());
@@ -141,12 +146,12 @@ void CS2AAdminManager::ReloadAdmins()
 	double now = Plat_FloatTime();
 	if (m_reloadInFlight)
 	{
-		if (now - m_reloadStartTime < RELOAD_TIMEOUT)
+		if (now - m_reloadStartTime < kReloadTimeout)
 		{
 			m_reloadPending = true;
 			return;
 		}
-		// A failed query with nothing sent after it is never answered, so the lock was never released.
+		// With sql_mm before 1.4 a failed query with nothing sent after it is never answered, so the lock was never released.
 		MMU_LOG_WARN("Admin reload stuck for %.0f seconds, abandoning it and starting over.\n", now - m_reloadStartTime);
 		m_reloadGeneration++;
 	}
@@ -161,6 +166,7 @@ void CS2AAdminManager::ReloadAdmins()
 	m_loadingGroupIdToName.clear();
 	m_loadingGlobalOverrides.clear();
 	m_loadingDbFailed = false;
+	m_loadingServerListed = true;
 
 	if (g_CS2AConfig.general.adminsEnabled && g_CS2ADatabase.IsConnected())
 	{
@@ -258,7 +264,7 @@ void CS2AAdminManager::FinishReload()
 
 void CS2AAdminManager::RetryStuckReload()
 {
-	if (m_reloadInFlight && m_reloadPending && Plat_FloatTime() - m_reloadStartTime >= RELOAD_TIMEOUT)
+	if (m_reloadInFlight && m_reloadPending && Plat_FloatTime() - m_reloadStartTime >= kReloadTimeout)
 	{
 		m_reloadPending = false;
 		ReloadAdmins();
@@ -289,7 +295,6 @@ bool CS2AAdminManager::LookupAdmin(const char *authid, AdminEntry &merged) const
 
 	merged = AdminEntry {};
 	merged.identity = normalized;
-	merged.steamid64 = ParseSteamID64(normalized);
 
 	// Flat file first, so its password and group order win.
 	auto flatIt = m_flatFileAdmins.find(normalized);
@@ -301,7 +306,6 @@ bool CS2AAdminManager::LookupAdmin(const char *authid, AdminEntry &merged) const
 	if (dbIt != m_dbAdmins.end())
 	{
 		MergeInto(merged, dbIt->second);
-		merged.adminId = dbIt->second.adminId;
 	}
 
 	for (const std::string &groupName : merged.groups)
@@ -338,7 +342,6 @@ void CS2AAdminManager::AssignAdminToPlayer(int slot)
 
 	AdminEntry merged;
 	bool found = LookupAdmin(normalized.c_str(), merged);
-	merged.name = player->name;
 
 	if (found && !merged.password.empty() && merged.password != player->adminPassword)
 	{
@@ -385,10 +388,10 @@ CS2AAdminManager::PasswordResult CS2AAdminManager::SubmitPassword(int slot, cons
 	const double now = Plat_FloatTime();
 	for (auto it = m_passwordFailures.begin(); it != m_passwordFailures.end();)
 	{
-		it = now - it->second.last >= PASSWORD_LOCKOUT ? m_passwordFailures.erase(it) : std::next(it);
+		it = now - it->second.last >= kPasswordLockout ? m_passwordFailures.erase(it) : std::next(it);
 	}
 	PasswordFailures &failures = m_passwordFailures[player->steamid64];
-	if (failures.count >= MAX_PASSWORD_TRIES)
+	if (failures.count >= kMaxPasswordTries)
 	{
 		return PasswordResult::LockedOut;
 	}
@@ -444,8 +447,13 @@ bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot) const
 	{
 		return true;
 	}
-	// Not GetPlayerAdmin, null until an admin gives their password.
-	return CanTarget(callerSlot, mmu::ValidSlot(targetSlot) ? m_playerAdmins[targetSlot].immunity : 0);
+	// Not GetPlayerAdmin, null until Steam confirms an admin and they give their password.
+	AdminEntry admin;
+	if (const PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot))
+	{
+		LookupAdmin(target->authid.c_str(), admin);
+	}
+	return CanTarget(callerSlot, admin.immunity);
 }
 
 bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag) const

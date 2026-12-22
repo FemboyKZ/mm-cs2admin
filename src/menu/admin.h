@@ -18,8 +18,6 @@ namespace menuflow
 	void StartGiveFlow(int slot, bool push = false);
 	void StartExecCfgFlow(int slot, bool push = false);
 	void StartAdminMenu(int slot);
-
-	bool IsReasonPreset(const std::string &reason);
 } // namespace menuflow
 
 #endif // _INCLUDE_CS2A_ADMIN_MENU_H_

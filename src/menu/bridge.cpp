@@ -3,10 +3,10 @@
 
 #include <memory>
 
-AdminMenuBridge g_AdminMenus;
+AdminMenuBridge g_CS2AMenus;
 
-// How long an admin menu stays on screen before timing out (seconds).
-static constexpr float kMenuDuration = 30.0f;
+// None: everything pushed on a menu shares its timeout, typing a reason included.
+static constexpr float kMenuDuration = 0.0f;
 
 void AdminMenuBridge::Refresh()
 {

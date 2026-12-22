@@ -2,11 +2,12 @@
 #include "util.h"
 #include "utils/str.h"
 #include "src/common.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 #include "tier0/logging.h"
 #include <tier0/icvar.h>
 
+#include <cstring>
 #include <thread>
 
 namespace
@@ -155,12 +156,12 @@ static bool RconUnloadsPlugins(const CCommand &cc)
 	return sub == "unload" || sub == "force_unload" || sub == "clear" || sub == "refresh";
 }
 
-void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::string &output)
+bool CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::string &output)
 {
 	// Tokenize and dispatch synchronously so we can capture the command's console output via a temporary logging listener and reply with it.
 	CCommand cc;
 	bool dispatched = false;
-	bool handled = false;
+	std::string cvarLine;
 	CCaptureLoggingListener listener;
 
 	// Plugin unloads and ';' lines, which only the command buffer splits, take the queued fallback below.
@@ -170,9 +171,9 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 		ConCommandRef cmdRef(name);
 		if (cmdRef.IsValidRef() && cmdutil::RefuseCheat(slot, name, cmdRef.IsFlagSet(FCVAR_CHEAT)))
 		{
-			handled = true;
+			return false;
 		}
-		else if (cmdRef.IsValidRef() && g_pICvar)
+		if (cmdRef.IsValidRef() && g_pICvar)
 		{
 			CCommandContext ctx(CT_NO_TARGET, CPlayerSlot(-1));
 			LoggingSystem_RegisterLoggingListener(&listener);
@@ -186,8 +187,12 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 			ConVarRefAbstract cvar(name);
 			if (cvar.IsConVarDataValid())
 			{
-				if (cc.ArgC() >= 2 && !cmdutil::RefuseCheat(slot, cvar.GetName(), cvar.IsFlagSet(FCVAR_CHEAT)))
+				if (cc.ArgC() >= 2)
 				{
+					if (cmdutil::RefuseCheat(slot, cvar.GetName(), cvar.IsFlagSet(FCVAR_CHEAT)))
+					{
+						return false;
+					}
 					// The whole rest of the line, as the console sets it.
 					std::string value = str::Trim(cc.ArgS());
 					if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
@@ -199,12 +204,12 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 					LoggingSystem_UnregisterLoggingListener(&listener);
 				}
 				CUtlString cur = cvar.GetString();
-				CS2A_PrintToClient(slot, "%s = %s\n", cvar.GetName(), cur.Get());
+				cvarLine = str::Format("%s = %s\n", cvar.GetName(), cur.Get());
+				CS2A_ReplyToCommand(slot, "%s", cvarLine.c_str());
 				if (!listener.Buffer().empty())
 				{
 					ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
 				}
-				handled = true;
 			}
 		}
 	}
@@ -214,7 +219,7 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 		CS2A_ReplyToCommandT(slot, "Executed: %s, check console for output.\n", cmd.c_str());
 		ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
 	}
-	else if (!handled)
+	else if (cvarLine.empty())
 	{
 		// Fallback: queue via engine. Output cannot be captured because the command is executed at the next frame boundary.
 		std::string queued = cmd + "\n";
@@ -224,5 +229,6 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 
 	const bool secret = RconTextIsSecret(cmd);
 	logged = secret ? cmd.substr(0, cmd.find_first_of(" \t;\"")) + " [redacted]" : cmd;
-	output = dispatched && !secret ? listener.Buffer() : std::string();
+	output = secret ? std::string() : cvarLine + listener.Buffer();
+	return true;
 }

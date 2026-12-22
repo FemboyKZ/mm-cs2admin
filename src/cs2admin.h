@@ -94,27 +94,27 @@ private:
 	void OnLateLoad();
 	void OnClientAuthorized(int slot);
 	// mm_maps steps aside while mm-cs2rockthevote is loaded.
-	void RefreshRtv(PluginId unloading = 0);
+	void RefreshRtv();
 	// Re-run the ban and comm checks for everyone already on the server.
 	// Needed after a config reload and whenever the database becomes reachable again,
 	// since players who connected while it was down were never checked.
 	void RecheckConnectedPlayers();
 	void RecheckPlayer(int slot);
 
-	bool m_bLateLoaded = false;
-	bool m_bConfigLoaded = false;
-	bool m_bAllPluginsLoaded = false;
+	bool m_lateLoaded = false;
+	bool m_configLoaded = false;
+	bool m_allPluginsLoaded = false;
 
 	// On a normal load the startup path already reloads admins, and the first level init lands right on top of it.
 	// Only later level inits are real map changes.
-	bool m_bSkipLevelInitReload = false;
+	bool m_skipLevelInitReload = false;
 	// Plat_FloatTime, not curtime, which restarts every map.
-	double m_flNextExpiryCheck = 0.0;
-	double m_flNextCheckRetry = 0.0;
-	double m_flNextQueueProcess = 0.0;
-	double m_flNextReconnect = 0.0;
-	int m_iReconnectAttempts = 0;
-	bool m_bReconnectGaveUp = false;
+	double m_nextExpiryCheck = 0.0;
+	double m_nextCheckRetry = 0.0;
+	double m_nextQueueProcess = 0.0;
+	double m_nextReconnect = 0.0;
+	int m_reconnectAttempts = 0;
+	bool m_reconnectGaveUp = false;
 
 	KHook::Virtual<IServerGameDLL, void, bool, bool, bool> m_GameFrame;
 	KHook::Virtual<IServerGameClients, void, CPlayerSlot, bool, const char *, uint64> m_ClientActive;

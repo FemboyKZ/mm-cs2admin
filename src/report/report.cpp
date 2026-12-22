@@ -6,8 +6,8 @@
 #include "src/db/sourcebans.h"
 #include "src/forwards/forwards.h"
 #include "src/player/manager.h"
-#include "src/utils/discord_notify.h"
-#include "src/utils/print.h"
+#include "src/discord/notify.h"
+#include "src/chat/print.h"
 
 #include <ctime>
 #include <iterator>

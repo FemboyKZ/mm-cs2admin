@@ -8,6 +8,8 @@
 
 #include "interfaces/sql_mm/sql_mm.h"
 
+#include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <ctime>
 
@@ -120,15 +122,23 @@ std::string CS2A_AdminAidSql(int adminSlot)
 	return str::Format("IFNULL((SELECT aid FROM %s_admins WHERE %s LIMIT 1), 0)", g_CS2AConfig.database.prefix.c_str(), match.c_str());
 }
 
+CS2ARowTimes CS2A_RowTimes(int minutes)
+{
+	const long long now = (long long)std::time(nullptr);
+	const int length = minutes * 60;
+	// SBPP's column is a signed int, which strict mode refuses a later end for.
+	return {now, std::min<long long>(now + length, INT_MAX), length};
+}
+
 std::string CS2A_GetAdminIP(int adminSlot)
 {
 	const PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
 	return admin ? admin->ip : "";
 }
 
-std::string CS2A_LiftBound(long long bid)
+std::string CS2A_LiftBound(long long bid, long long asked)
 {
-	return bid != 0 ? "bid <= " + std::to_string(bid) : "created <= " + std::to_string((long long)std::time(nullptr));
+	return bid != 0 ? "bid <= " + std::to_string(bid) : "created <= " + std::to_string(asked);
 }
 
 void CS2A_LogAction(int adminSlot, const char *message, const char *title)

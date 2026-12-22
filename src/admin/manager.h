@@ -21,10 +21,7 @@ enum OverrideRule
 // Info about a single admin entry (from DB or flat file)
 struct AdminEntry
 {
-	std::string identity; // SteamID "STEAM_0:X:Y"
-	uint64_t steamid64 = 0;
-	int adminId = 0; // SBPP database admin ID (aid)
-	std::string name;
+	std::string identity;            // SteamID "STEAM_0:X:Y"
 	std::vector<std::string> groups; // Override precedence order, flat-file groups before DB ones
 	uint32_t flags = 0;              // Bitfield of AdminFlag
 	int immunity = 0;
@@ -34,7 +31,6 @@ struct AdminEntry
 // Info about a server group
 struct AdminGroup
 {
-	int id = 0; // DB primary key (sb_srvgroups.id)
 	std::string name;
 	uint32_t flags = 0;
 	int immunity = 0;
@@ -48,6 +44,9 @@ class CS2AAdminManager
 public:
 	// Convert a flag string like "abcde" to a bitmask
 	static uint32_t FlagsFromString(const char *flagStr);
+
+	// FlagsFromString with a warning for each letter it doesn't know. `where` starts the line.
+	static uint32_t CheckedFlags(const char *flagStr, const std::string &where);
 
 	// Empty opens the command to everyone, as in SourceMod. Flags with no known letter fail closed to root.
 	static uint32_t OverrideFlags(const char *flagStr, const std::string &name);
@@ -74,10 +73,6 @@ public:
 
 	// Runs a reload waiting behind one the database never answered.
 	void RetryStuckReload();
-
-	// Apply loaded admin data to a connected player by slot.
-	// Merges DB + flat-file entries for the same SteamID.
-	void AssignAdminToPlayer(int slot);
 
 	// AssignAdminToPlayer, then the post admin check forward.
 	void AuthorizePlayer(int slot);
@@ -140,12 +135,17 @@ private:
 	// Calls the callback when all DB loading is done.
 	void LoadDatabaseAdmins(uint32_t generation, std::function<void()> onComplete = nullptr);
 
+	// Apply loaded admin data to a connected player by slot.
+	// Merges DB + flat-file entries for the same SteamID.
+	void AssignAdminToPlayer(int slot);
+
 	// Apply loaded admin data to all connected players.
 	// Called after loading completes, or when DB is unavailable.
 	void MergeAndApplyAll();
 
 	// Each stage drops out without calling onComplete when `generation` is stale,
 	// so an abandoned chain cannot write into the staging set a newer reload is filling.
+	void LoadServerListed(uint32_t generation, std::function<void()> onComplete);
 	void LoadGroups(uint32_t generation, std::function<void()> onComplete);
 	void LoadGroupOverrides(uint32_t generation, std::function<void()> onComplete);
 	void LoadGlobalOverrides(uint32_t generation, std::function<void()> onComplete);
@@ -172,6 +172,8 @@ private:
 
 	// Keeps a partial DB load from overwriting a good backup.
 	bool m_loadingDbFailed = false;
+	// False with ServerId -1 and no row for this server's address, which has no admins either.
+	bool m_loadingServerListed = true;
 	// m_dbAdmins holds a complete DB load or the backup, rather than nothing yet.
 	bool m_haveDbData = false;
 
@@ -202,13 +204,13 @@ private:
 	// A reload spans several async queries. Overlapping requests coalesce into one re-run.
 	bool m_reloadInFlight = false;
 	bool m_reloadPending = false;
-	// Plat_FloatTime when the in-flight chain started. A failed query is only answered once a later one is,
-	// so a chain that has been running longer than RELOAD_TIMEOUT is abandoned rather than waited on.
+	// Plat_FloatTime when the in-flight chain started. sql_mm before 1.4 only answers a failed query once a later one is,
+	// so a chain that has been running longer than kReloadTimeout is abandoned rather than waited on.
 	double m_reloadStartTime = 0.0;
 	// Bumped when a chain is abandoned, so its late callbacks cannot commit their staging data.
 	uint32_t m_reloadGeneration = 0;
 
-	static constexpr double RELOAD_TIMEOUT = 30.0;
+	static constexpr double kReloadTimeout = 30.0;
 
 	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared by a right one.
 	struct PasswordFailures
@@ -218,8 +220,8 @@ private:
 	};
 
 	std::unordered_map<uint64_t, PasswordFailures> m_passwordFailures;
-	static constexpr int MAX_PASSWORD_TRIES = 5;
-	static constexpr double PASSWORD_LOCKOUT = 900.0;
+	static constexpr int kMaxPasswordTries = 5;
+	static constexpr double kPasswordLockout = 900.0;
 
 	// Merged admin entries per connected player slot
 	AdminEntry m_playerAdmins[MAXPLAYERS];

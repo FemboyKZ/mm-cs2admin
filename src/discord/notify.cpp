@@ -1,8 +1,7 @@
-#include "discord_notify.h"
+#include "notify.h"
 #include "utils/discord.h"
 #include "utils/http_client.h"
 #include "utils/json.h"
-#include "utils/log.h"
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/player/manager.h"
@@ -65,7 +64,6 @@ void CS2ADiscord::Init()
 {
 	mmu::http::SetUserAgent((std::string("CS2Admin/") + PLUGIN_FULL_VERSION).c_str());
 	mmu::http::ResetShutdownLatch();
-	MMU_LOG_INFO("Discord: webhook sender ready.\n");
 }
 
 void CS2ADiscord::Shutdown()
@@ -126,7 +124,7 @@ void CS2ADiscord::NotifyAdminAction(const char *adminName, const char *action, c
 		size_t pos = 0;
 		while ((pos = capped.find("```", pos)) != std::string::npos)
 		{
-			capped.replace(pos, 3, "''`");
+			capped.replace(pos, 3, "'''");
 			pos += 3;
 		}
 		desc += "**Output:**\n```\n" + capped + "\n```";
@@ -177,5 +175,5 @@ void CS2ADiscord::NotifyReport(const char *reporterName, const char *targetName,
 	desc += PersonLine("Target", targetName, targetSteamid64);
 	desc += "**Reason:** " + Code(reason ? reason : "") + "\n";
 
-	SendEmbedMessage("Player Report", desc.c_str(), 0xF39C12, g_CS2AConfig.discord.footerText.c_str());
+	SendEmbedMessage("Player Report", desc.c_str(), kColorReport, g_CS2AConfig.discord.footerText.c_str());
 }

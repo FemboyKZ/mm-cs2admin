@@ -10,18 +10,7 @@
 class CS2ABanManager
 {
 public:
-	enum class BanCheck
-	{
-		Clear,
-		Banned,
-		Failed,
-	};
-
-	// Check if a connecting player is banned. Called from ClientPutInServer.
-	// Callback receives (result, banReason).
-	void VerifyBan(uint64_t steamid64, const char *ip, std::function<void(BanCheck result, const std::string &reason)> callback);
-
-	// VerifyBan, kicking a banned player. onClear runs for one who is not and still holds the slot.
+	// Kicks a banned player. onClear runs for one who is not and still holds the slot.
 	// A failed check sets PlayerInfo::checkFailed.
 	void EnforceBan(int slot, uint64_t steamid64, const char *ip, std::function<void()> onClear = nullptr);
 
@@ -57,19 +46,26 @@ public:
 	// Returns false when the target is gone or a forward blocked it.
 	bool KickPlayer(int targetSlot, int adminSlot, const char *reason);
 
-	// Console notice before a ban kick, plus the website when set.
-	static void PrintBanNotice(int slot, const char *reason);
-
 	// IP sleuth: check if connecting player's IP matches banned IPs.
 	void CheckSleuth(int slot, uint64_t steamid64, const char *ip);
-
-	// Display ban history for a player ingame (!listbans)
-	void ListBans(int callerSlot, const char *authid);
 
 	// Rebuilds a pending ban from its queue note, null for other notes.
 	std::function<void()> RestorePending(const std::string &note);
 
 private:
+	enum class BanCheck
+	{
+		Clear,
+		Banned,
+		Failed,
+	};
+
+	// Callback receives (result, banReason).
+	void VerifyBan(uint64_t steamid64, const char *ip, std::function<void(BanCheck result, const std::string &reason)> callback);
+
+	// Console notice before a ban kick, plus the website when set.
+	static void PrintBanNotice(int slot, const char *reason);
+
 	// Insert a ban row into the database.
 	void InsertBan(const char *ip, const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot);
 
@@ -86,6 +82,7 @@ private:
 		std::string reason;
 	};
 
+	static std::string BanNote(const PendingBan &ban);
 	static bool ParseBanNote(const std::string &note, PendingBan &out);
 
 	// Drops pending and queued bans `matches` picks, so a queued insert retried later cannot bring one back.

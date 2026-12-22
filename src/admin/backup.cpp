@@ -14,6 +14,7 @@
 //   group  <name> <id> <flags> <immunity>
 //   gover  <group> <override key> <allow|deny>
 //   over   <override key> <flags>
+// Nothing reads <aid>, <id> and an admin's <name>. The columns stay, empty, for a file from an older build.
 
 static std::string BackupPath()
 {
@@ -39,8 +40,7 @@ void CS2AAdminManager::SaveBackup() const
 					 {
 						 for (const auto &[name, group] : m_loadingGroups)
 						 {
-							 file << "group\t" << Field(name) << "\t" << group.id << "\t" << FlagsToString(group.flags) << "\t" << group.immunity
-								  << "\n";
+							 file << "group\t" << Field(name) << "\t0\t" << FlagsToString(group.flags) << "\t" << group.immunity << "\n";
 							 for (const auto &[key, rule] : group.overrides)
 							 {
 								 file << "gover\t" << Field(name) << "\t" << Field(key) << "\t" << (rule == Command_Allow ? "allow" : "deny") << "\n";
@@ -59,8 +59,7 @@ void CS2AAdminManager::SaveBackup() const
 							 {
 								 continue;
 							 }
-							 file << "admin\t" << Field(identity) << "\t" << admin.adminId << "\t" << FlagsToString(admin.flags) << "\t"
-								  << admin.immunity << "\t" << Field(admin.name);
+							 file << "admin\t" << Field(identity) << "\t0\t" << FlagsToString(admin.flags) << "\t" << admin.immunity << "\t";
 							 for (const std::string &group : admin.groups)
 							 {
 								 file << "\t" << Field(group);
@@ -101,7 +100,6 @@ bool CS2AAdminManager::LoadBackup()
 		{
 			AdminGroup group;
 			group.name = fields[1];
-			group.id = std::atoi(fields[2].c_str());
 			group.flags = FlagsFromString(fields[3].c_str());
 			group.immunity = std::atoi(fields[4].c_str());
 			// Additive, like the DB load.
@@ -109,7 +107,6 @@ bool CS2AAdminManager::LoadBackup()
 			if (!inserted)
 			{
 				MergeInto(it->second, group);
-				it->second.id = group.id;
 			}
 		}
 		else if (kind == "gover" && fields.size() >= 4)
@@ -128,11 +125,8 @@ bool CS2AAdminManager::LoadBackup()
 		{
 			AdminEntry entry;
 			entry.identity = fields[1];
-			entry.steamid64 = ParseSteamID64(entry.identity);
-			entry.adminId = std::atoi(fields[2].c_str());
 			entry.flags = FlagsFromString(fields[3].c_str());
 			entry.immunity = std::atoi(fields[4].c_str());
-			entry.name = fields[5];
 			for (size_t i = 6; i < fields.size(); i++)
 			{
 				AddGroup(entry.groups, fields[i]);

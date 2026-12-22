@@ -4,7 +4,7 @@
 #include "src/comm/manager.h"
 #include "src/config/config.h"
 #include "src/player/manager.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 bool CS2A_BlockChatFlood(int slot)
 {
@@ -23,11 +23,16 @@ bool CS2A_BlockChatFlood(int slot)
 		player->chatMessageCount = 0;
 		return false;
 	}
-	if (++player->chatMessageCount < g_CS2AConfig.chatFlood.maxMessages)
+	const int maxMessages = g_CS2AConfig.chatFlood.maxMessages;
+	if (++player->chatMessageCount < maxMessages)
 	{
 		return false;
 	}
-	player->chatMessageCount = 0;
+	// Told once, the rest of the burst is dropped until a pause of Cooldown.
+	if (player->chatMessageCount > maxMessages)
+	{
+		return true;
+	}
 
 	// BlockPlayer announces the gag itself, and returns 0 when a forward blocked it.
 	const bool autoGagged = g_CS2AConfig.chatFlood.gagMinutes > 0 && !player->gag.active

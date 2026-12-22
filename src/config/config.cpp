@@ -15,6 +15,28 @@ static std::string ColorTag(const std::string &value)
 	return (value.empty() || value[0] == '{') ? value : "{" + value + "}";
 }
 
+// Split a comma-separated config list, trimming whitespace around each entry.
+static std::vector<std::string> SplitCsv(const std::string &raw)
+{
+	std::vector<std::string> out;
+	size_t pos = 0;
+	while (pos <= raw.size())
+	{
+		const size_t comma = raw.find(',', pos);
+		const std::string tok = str::Trim(raw.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+		if (!tok.empty())
+		{
+			out.push_back(tok);
+		}
+		if (comma == std::string::npos)
+		{
+			break;
+		}
+		pos = comma + 1;
+	}
+	return out;
+}
+
 static void ApplyFloatValue(const std::string &key, const std::string &value, float &out)
 {
 	double number = 0.0;
@@ -77,18 +99,14 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 		else if (k == "retrytime")
 		{
 			ApplyFloatValue(key, value, cfg->general.retryTime);
-			cfg->general.retryTime = std::clamp(cfg->general.retryTime, 15.0f, 60.0f);
 		}
 		else if (k == "maxreconnectattempts")
 		{
 			ApplyIntValue(key, value, cfg->general.maxReconnectAttempts);
-			cfg->general.maxReconnectAttempts = std::max(cfg->general.maxReconnectAttempts, 0);
 		}
 		else if (k == "processqueueminutes" || k == "processqueuetime")
 		{
-			// Zero or less would rescan the queue every frame.
 			ApplyIntValue(key, value, cfg->general.processQueueMinutes);
-			cfg->general.processQueueMinutes = std::max(cfg->general.processQueueMinutes, 1);
 		}
 		else if (k == "workshopdownloadtimeout")
 		{
@@ -300,11 +318,11 @@ static void ConfigHandler(const std::string &section, const std::string &key, co
 	{
 		if (k == "durations")
 		{
-			cfg->menu.durations = value;
+			cfg->menu.durations = SplitCsv(value);
 		}
 		else if (k == "reasons")
 		{
-			cfg->menu.reasons = value;
+			cfg->menu.reasons = SplitCsv(value);
 		}
 		else
 		{
@@ -363,17 +381,17 @@ bool CS2A_LoadConfig(const char *path, CS2AConfig &config)
 		MMU_LOG_WARN("Sleuth: BanMinutes %d is negative, sleuth disabled.\n", fresh.sleuth.banMinutes);
 		fresh.sleuth.action = 0;
 	}
-	for (int *value : {&fresh.sleuth.maxBans, &fresh.sleuth.excludeTime, &fresh.report.minLength, &fresh.comms.consoleImmunity})
+	for (int *value : {&fresh.general.maxReconnectAttempts, &fresh.sleuth.maxBans, &fresh.sleuth.excludeTime, &fresh.report.minLength,
+					   &fresh.comms.consoleImmunity})
 	{
 		*value = std::max(*value, 0);
 	}
 	fresh.report.cooldown = std::max(fresh.report.cooldown, 0.0f);
 
-	// Clamp chatFloodMaxMessages to sane range
-	if (fresh.chatFlood.maxMessages < 1)
-	{
-		fresh.chatFlood.maxMessages = 1;
-	}
+	fresh.general.retryTime = std::clamp(fresh.general.retryTime, 15.0f, 60.0f);
+	// Zero or less would rescan the queue every frame.
+	fresh.general.processQueueMinutes = std::max(fresh.general.processQueueMinutes, 1);
+	fresh.chatFlood.maxMessages = std::max(fresh.chatFlood.maxMessages, 1);
 
 	// Ensure command prefixes are different
 	if (!fresh.general.commandPrefix.empty() && fresh.general.commandPrefix == fresh.general.silentCommandPrefix)

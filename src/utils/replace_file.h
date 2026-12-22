@@ -15,8 +15,9 @@ inline void CS2A_ReplaceFile(const std::string &path, const std::function<void(s
 {
 	std::error_code ec;
 	const std::filesystem::path target = std::filesystem::weakly_canonical(path, ec);
-	const std::string real = ec ? path : target.string();
-	const std::string tmpPath = real + ".tmp";
+	const std::filesystem::path real = ec ? std::filesystem::path(path) : target;
+	std::filesystem::path tmpPath = real;
+	tmpPath += ".tmp";
 
 	{
 		std::ofstream file(tmpPath, std::ios::trunc);
@@ -28,7 +29,7 @@ inline void CS2A_ReplaceFile(const std::string &path, const std::function<void(s
 		file.close();
 		if (!file)
 		{
-			MMU_LOG_WARN("Could not write %s\n", tmpPath.c_str());
+			MMU_LOG_WARN("Could not write %s.tmp\n", path.c_str());
 			return;
 		}
 	}
@@ -36,7 +37,7 @@ inline void CS2A_ReplaceFile(const std::string &path, const std::function<void(s
 	std::filesystem::rename(tmpPath, real, ec);
 	if (ec)
 	{
-		MMU_LOG_WARN("Could not replace %s\n", real.c_str());
+		MMU_LOG_WARN("Could not replace %s\n", path.c_str());
 	}
 }
 

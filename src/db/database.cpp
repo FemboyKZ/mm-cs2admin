@@ -5,6 +5,8 @@
 
 #include "interfaces/sql_mm/sql_mm.h"
 
+#include <iterator>
+#include <memory>
 #include <vector>
 
 CS2ADatabase g_CS2ADatabase;
@@ -17,6 +19,7 @@ bool CS2ADatabase::Init()
 		return false;
 	}
 	m_conn.SetSchemaHook([this] { CreateSchema(); });
+	m_acceptsWrites = true;
 	return true;
 }
 
@@ -28,6 +31,9 @@ void CS2ADatabase::Connect(std::function<void(bool)> callback)
 
 void CS2ADatabase::Shutdown()
 {
+	m_acceptsWrites = false;
+	// meta clear unloads sql_mm without OnPluginUnload, and the connection with it.
+	m_conn.Refresh();
 	m_conn.Shutdown();
 }
 
@@ -102,14 +108,15 @@ void CS2ADatabase::CreateSchema()
 		"CREATE TABLE IF NOT EXISTS {p}_cs2a_tagprefs (steamid64 INTEGER PRIMARY KEY, tag_id TEXT NOT NULL DEFAULT '', disabled INTEGER NOT NULL "
 		"DEFAULT 0)",
 	};
-	// The exact SBPP schema.
+	// The exact SBPP schema (2.2.3). The panel's installer keeps tables that exist, so one that lacks a column breaks it.
 	static const char *const kMySQL[] = {
 		"CREATE TABLE IF NOT EXISTS `{p}_bans` (`bid` int(6) NOT NULL auto_increment, `ip` varchar(32) default NULL, `authid` varchar(64) NOT NULL "
 		"default '', `name` varchar(128) NOT NULL default 'unnamed', `created` int(11) NOT NULL default '0', `ends` int(11) NOT NULL default '0', "
 		"`length` int(10) NOT NULL default '0', `reason` text NOT NULL, `aid` int(6) NOT NULL default '0', `adminIp` varchar(128) NOT NULL default "
 		"'', `sid` int(6) NOT NULL default '0', `country` varchar(4) default NULL, `RemovedBy` int(8) NULL, `RemoveType` VARCHAR(3) NULL, "
 		"`RemovedOn` int(10) NULL, `type` TINYINT NOT NULL DEFAULT '0', `ureason` text, PRIMARY KEY (`bid`), KEY `sid` (`sid`), KEY `type_authid` "
-		"(`type`,`authid`), KEY `type_ip` (`type`,`ip`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"(`type`,`authid`), KEY `type_ip` (`type`,`ip`), FULLTEXT KEY `reason` (`reason`), FULLTEXT KEY `authid_2` (`authid`)) ENGINE=InnoDB "
+		"DEFAULT CHARSET=utf8mb4",
 		"CREATE TABLE IF NOT EXISTS `{p}_comms` (`bid` int(6) NOT NULL AUTO_INCREMENT, `authid` varchar(64) NOT NULL, `name` varchar(128) NOT NULL "
 		"DEFAULT 'unnamed', `created` int(11) NOT NULL DEFAULT '0', `ends` int(11) NOT NULL DEFAULT '0', `length` int(10) NOT NULL DEFAULT '0', "
 		"`reason` text NOT NULL, `aid` int(6) NOT NULL DEFAULT '0', `adminIp` varchar(128) NOT NULL DEFAULT '', `sid` int(6) NOT NULL DEFAULT '0', "
@@ -118,9 +125,9 @@ void CS2ADatabase::CreateSchema()
 		"KEY `created` (`created`), KEY `aid` (`aid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		"CREATE TABLE IF NOT EXISTS `{p}_admins` (`aid` int(6) NOT NULL auto_increment, `user` varchar(64) NOT NULL, `authid` varchar(64) NOT NULL "
 		"default '', `password` varchar(128) NOT NULL, `gid` int(6) NOT NULL, `email` varchar(128) NOT NULL, `validate` varchar(128) NULL default "
-		"NULL, `extraflags` int(10) NOT NULL, `immunity` int(10) NOT NULL default '0', `srv_group` varchar(128) default NULL, `srv_flags` "
-		"varchar(64) default NULL, `srv_password` varchar(128) default NULL, `lastvisit` int(11) NULL, PRIMARY KEY (`aid`), UNIQUE KEY `user` "
-		"(`user`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+		"NULL, `extraflags` int(10) UNSIGNED NOT NULL, `immunity` int(10) NOT NULL default '0', `srv_group` varchar(128) default NULL, `srv_flags` "
+		"varchar(64) default NULL, `srv_password` varchar(128) default NULL, `lastvisit` int(11) NULL, `attempts` int(11) NOT NULL default '0', "
+		"`lockout_until` datetime default NULL, PRIMARY KEY (`aid`), UNIQUE KEY `user` (`user`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		"CREATE TABLE IF NOT EXISTS `{p}_srvgroups` (`id` int(10) unsigned NOT NULL auto_increment, `flags` varchar(30) NOT NULL, `immunity` int(10) "
 		"unsigned NOT NULL, `name` varchar(120) NOT NULL, `groups_immune` varchar(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT "
 		"CHARSET=utf8mb4",
@@ -164,24 +171,21 @@ void CS2ADatabase::CreateSchema()
 		statements.push_back(std::move(statement));
 	}
 
+	auto failed = std::make_shared<int>(0);
 	for (size_t i = 0; i < statements.size(); i++)
 	{
-		if (i + 1 < statements.size())
-		{
-			Query(statements[i].c_str(), nullptr);
-			continue;
-		}
-		// Logged from the last statement's callback, which only fires once the query actually round-trips.
+		// Answers come in order, so the last one knows them all.
 		Query(statements[i].c_str(),
-			  [](ISQLQuery *q)
+			  [failed, last = i + 1 == statements.size()](ISQLQuery *q)
 			  {
-				  if (q)
+				  *failed += q ? 0 : 1;
+				  if (last && *failed == 0)
 				  {
 					  MMU_LOG_INFO("Database schema created/verified.\n");
 				  }
-				  else
+				  else if (last)
 				  {
-					  MMU_LOG_WARN("Database schema creation failed, tables may be missing.\n");
+					  MMU_LOG_WARN("%d database schema statement(s) failed, tables may be missing.\n", *failed);
 				  }
 			  });
 	}

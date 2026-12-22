@@ -7,15 +7,16 @@
 #include "src/menu/admin.h"
 #include "src/db/sourcebans.h"
 #include "src/player/manager.h"
-#include "src/utils/discord_notify.h"
-#include "src/utils/print.h"
+#include "src/discord/notify.h"
+#include "src/chat/print.h"
 
 #include <tier0/icvar.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <fstream>
+#include <filesystem>
+#include <system_error>
 
 using namespace cmdutil;
 using namespace menuflow;
@@ -157,12 +158,18 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 								 const std::string cfgDir = CS2A_GamePath("cfg/");
-								 if (!std::ifstream(cfgDir + file).good() && std::ifstream(cfgDir + file + ".cfg").good())
+								 // Not an open, which works on a folder on Linux.
+								 auto exists = [&cfgDir](const std::string &name)
+								 {
+									 std::error_code ec;
+									 return std::filesystem::is_regular_file(cfgDir + name, ec);
+								 };
+								 if (!exists(file) && exists(file + ".cfg"))
 								 {
 									 file += ".cfg";
 								 }
 								 // exec only reports to the server console.
-								 if (!std::ifstream(cfgDir + file).good())
+								 if (!exists(file))
 								 {
 									 CS2A_ReplyToCommandT(slot, "Config not found: %s\n", file.c_str());
 									 return;
@@ -198,7 +205,10 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 
 			std::string logged;
 			std::string output;
-			CS2A_RunRcon(slot, cmd, logged, output);
+			if (!CS2A_RunRcon(slot, cmd, logged, output))
+			{
+				return;
+			}
 			CS2A_LogAction(slot, (std::string("RCON: ") + logged).c_str());
 			g_CS2ADiscord.NotifyOnText(slot, "RCON", logged.c_str(), nullptr, -1, output.empty() ? nullptr : output.c_str(), CS2ADiscord::kColorInfo);
 		},
@@ -221,7 +231,12 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 
 								 // A pasted workshop link is cut down to the addon id in its id= parameter.
 								 std::string map = *args.Get("map");
-								 if (const size_t idParam = map.find("id="); idParam != std::string::npos)
+								 size_t idParam = map.find("id=");
+								 if (idParam >= 3 && idParam != std::string::npos && map.compare(idParam - 3, 6, "appid=") == 0)
+								 {
+									 idParam = map.find("id=", idParam + 3);
+								 }
+								 if (idParam != std::string::npos)
 								 {
 									 const size_t digits = idParam + 3;
 									 map = map.substr(digits, map.find_first_not_of("0123456789", digits) - digits);

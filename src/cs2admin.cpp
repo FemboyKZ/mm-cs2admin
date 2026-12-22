@@ -19,8 +19,8 @@
 #include "src/admin/manager.h"
 #include "src/forwards/forwards.h"
 #include "src/queue/offline.h"
-#include "src/utils/print.h"
-#include "src/utils/discord_notify.h"
+#include "src/chat/print.h"
+#include "src/discord/notify.h"
 
 #include "utils/chat_command.h"
 #include "game/cvarquery.h"
@@ -37,6 +37,8 @@
 #include <filesystem/ifilesystem.h>
 #include <engine2/inetworkserverservice.h>
 #include <tier0/icvar.h>
+
+#include <cstring>
 
 // Entity system global (declared extern in common.h)
 // Note: g_pSchemaSystem and g_pGameResourceServiceServer are already defined by the SDK's interfaces.lib
@@ -92,8 +94,8 @@ bool CS2APlugin::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bo
 	// Non fatal too, it logs and leaves voice mutes unenforced.
 	mmu::voiceblock::Init(g_pEngine, [](int slot) { return g_CS2ACommManager.IsMuted(slot); });
 
-	m_bLateLoaded = late;
-	m_bSkipLevelInitReload = !late;
+	m_lateLoaded = late;
+	m_skipLevelInitReload = !late;
 
 	MMU_LOG_INFO("CS2Admin %s loading...%s\n", PLUGIN_FULL_VERSION, late ? " (late)" : "");
 
@@ -103,13 +105,14 @@ bool CS2APlugin::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bo
 		MMU_LOG_ERROR("Could not load config from %s\n", configPath.c_str());
 		MMU_LOG_WARN("Make sure the file exists at: <game_root>/cfg/cs2admin/core.cfg\n");
 		MMU_LOG_WARN("Database features will be disabled. Only flat-file admins will be loaded.\n");
-		m_bConfigLoaded = false;
+		m_configLoaded = false;
 	}
 	else
 	{
-		m_bConfigLoaded = true;
-		MMU_LOG_INFO("Config loaded. DB: %s@%s:%d/%s, Prefix: %s\n", g_CS2AConfig.database.user.c_str(), g_CS2AConfig.database.host.c_str(),
-					 g_CS2AConfig.database.port, g_CS2AConfig.database.name.c_str(), g_CS2AConfig.database.prefix.c_str());
+		m_configLoaded = true;
+		const mmu::config::DatabaseBlock &db = g_CS2AConfig.database;
+		const std::string where = db.IsMySQL() ? str::Format("%s@%s:%d/%s", db.user.c_str(), db.host.c_str(), db.port, db.name.c_str()) : db.path;
+		MMU_LOG_INFO("Config loaded. DB: %s, Prefix: %s\n", where.c_str(), db.prefix.c_str());
 	}
 
 	CS2A_LoadTranslations();
@@ -167,7 +170,7 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 
 	// Cancel any open external menus and drop the ICS2Menus pointer before our code unloads,
 	// so mm-cs2menus never invokes a lambda inside this binary.
-	g_AdminMenus.Shutdown();
+	g_CS2AMenus.Shutdown();
 	g_CS2AMapManager.ShutdownRtv();
 	g_CS2AMapManager.ClearPendingChange();
 
@@ -179,7 +182,7 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 	// So no other plugin's lambda runs after this.
 	g_CS2AForwards.Shutdown();
 
-	// Flush and join the Discord worker thread before touching other state.
+	// Cancels what is still being sent and joins the Discord workers before touching other state.
 	g_CS2ADiscord.Shutdown();
 
 	// Mark DB as shutting down (blocks new Query() calls) then destroy the
@@ -255,9 +258,9 @@ void CS2APlugin::RecheckPlayer(int slot)
 
 void CS2APlugin::AllPluginsLoaded()
 {
-	m_bAllPluginsLoaded = true;
+	m_allPluginsLoaded = true;
 	// Resolve the optional mm-cs2menus interface now that all plugins are up.
-	g_AdminMenus.Refresh();
+	g_CS2AMenus.Refresh();
 	RefreshRtv();
 
 	// Everything is loaded, so any other chat owner has registered its convars by now.
@@ -271,13 +274,13 @@ void CS2APlugin::AllPluginsLoaded()
 
 	// Registering existing players cannot wait for the DB: without a PlayerInfo they cannot chat or run commands at all.
 	// The ban and comm checks are picked up by the connect callback below.
-	if (m_bLateLoaded)
+	if (m_lateLoaded)
 	{
 		OnLateLoad();
 	}
 
 	// If config wasn't loaded, skip DB entirely
-	if (!m_bConfigLoaded)
+	if (!m_configLoaded)
 	{
 		MMU_LOG_WARN("No config loaded - skipping database. Only flat-file admins will be used.\n");
 		return;
@@ -326,8 +329,8 @@ void CS2APlugin::StartDatabase()
 
 void CS2APlugin::OnDatabaseReady()
 {
-	m_iReconnectAttempts = 0;
-	m_bReconnectGaveUp = false;
+	m_reconnectAttempts = 0;
+	m_reconnectGaveUp = false;
 
 	if (g_CS2AConfig.general.serverId == -1 && g_CS2ADatabase.IsMySQL())
 	{
@@ -379,10 +382,10 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 	}
 	MMU_LOG_INFO("Config reloaded from %s\n", path.c_str());
 
-	if (!m_bConfigLoaded)
+	if (!m_configLoaded)
 	{
 		// Startup skipped the DB for want of a config.
-		m_bConfigLoaded = true;
+		m_configLoaded = true;
 		StartDatabase();
 		return;
 	}
@@ -396,13 +399,13 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 	// Also how an admin gets the DB back after the reconnect loop gave up. A map change leaves the count alone.
 	if (byAdmin)
 	{
-		if (m_bReconnectGaveUp)
+		if (m_reconnectGaveUp)
 		{
 			MMU_LOG_INFO("Resuming database reconnection attempts.\n");
 		}
-		m_iReconnectAttempts = 0;
-		m_bReconnectGaveUp = false;
-		m_flNextReconnect = 0.0;
+		m_reconnectAttempts = 0;
+		m_reconnectGaveUp = false;
+		m_nextReconnect = 0.0;
 
 		// A server added to the panel since connecting gets registered or logged now.
 		if (g_CS2AConfig.general.serverId == -1 && g_CS2ADatabase.IsConnected() && g_CS2ADatabase.IsMySQL())
@@ -421,7 +424,7 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 void CS2APlugin::OnPluginLoad(PluginId /*id*/)
 {
 	// mm-cs2menus may have just loaded; re-resolve so menus light up without a restart.
-	g_AdminMenus.Refresh();
+	g_CS2AMenus.Refresh();
 	// A chat owner may have just loaded, in which case we have to stop owning chat.
 	g_CS2AForeignPlugins.Refresh();
 	RefreshRtv();
@@ -430,31 +433,31 @@ void CS2APlugin::OnPluginLoad(PluginId /*id*/)
 	// sql_mm came back, the reconnect loop may have given up.
 	if (!wasInitialized && g_CS2ADatabase.IsInitialized())
 	{
-		m_iReconnectAttempts = 0;
-		m_bReconnectGaveUp = false;
-		m_flNextReconnect = 0.0;
+		m_reconnectAttempts = 0;
+		m_reconnectGaveUp = false;
+		m_nextReconnect = 0.0;
 	}
 	// sql_mm loaded after us.
-	if (m_bAllPluginsLoaded && m_bConfigLoaded && !g_CS2ADatabase.IsInitialized())
+	if (m_allPluginsLoaded && m_configLoaded && !g_CS2ADatabase.IsInitialized())
 	{
 		StartDatabase();
 	}
 }
 
+// Metamod has already dropped the plugin, its interfaces and its convars.
 void CS2APlugin::OnPluginUnload(PluginId id)
 {
 	g_CS2ADatabase.Refresh();
 	// Drop our cached pointer if mm-cs2menus is the one going away.
-	g_AdminMenus.Refresh();
-	// The departing plugin's convars may still be registered at this point.
-	g_CS2AForeignPlugins.Refresh(id);
-	RefreshRtv(id);
+	g_CS2AMenus.Refresh();
+	g_CS2AForeignPlugins.Refresh();
+	RefreshRtv();
 	g_CS2AForwards.DropOwnedBy(id);
 }
 
-void CS2APlugin::RefreshRtv(PluginId unloading)
+void CS2APlugin::RefreshRtv()
 {
-	g_CS2AMapManager.RefreshRtv(unloading);
+	g_CS2AMapManager.RefreshRtv();
 	g_CS2ACommandSystem.YieldMapsCommand(g_CS2AMapManager.HasRtv());
 }
 
@@ -477,8 +480,10 @@ KHook::Return<void> CS2APlugin::Hook_OnClientConnected(IServerGameClients *, CPl
 
 	MMU_LOG_INFO("Client connected: \"%s\" (%s) [%s] slot=%d\n", pszName, SteamID64ToAuthId(xuid).c_str(), pszAddress, slotIdx);
 
-	PlayerInfo *player = g_CS2APlayerManager.Get(slotIdx);
-	g_CS2AForwards.FireOnClientConnected(slotIdx, player ? player->name.c_str() : "", xuid, pszAddress);
+	if (const PlayerInfo *player = g_CS2APlayerManager.Get(slotIdx))
+	{
+		g_CS2AForwards.FireOnClientConnected(slotIdx, player->name.c_str(), xuid, player->ip.c_str());
+	}
 	return {KHook::Action::Ignore};
 }
 
@@ -726,17 +731,17 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 	const double now = Plat_FloatTime();
 
 	// Check for expired timed comm blocks (every 1 second)
-	if (now >= m_flNextExpiryCheck)
+	if (now >= m_nextExpiryCheck)
 	{
-		m_flNextExpiryCheck = now + 1.0;
+		m_nextExpiryCheck = now + 1.0;
 		g_CS2ACommManager.CheckExpiredComms();
 		g_CS2APrompts.Expire();
 		g_CS2AAdminManager.RetryStuckReload();
 	}
 
-	if (now >= m_flNextCheckRetry)
+	if (now >= m_nextCheckRetry)
 	{
-		m_flNextCheckRetry = now + 30.0;
+		m_nextCheckRetry = now + 30.0;
 		for (int i = 0; g_CS2ADatabase.IsConnected() && i < MAXPLAYERS; i++)
 		{
 			const PlayerInfo *player = g_CS2APlayerManager.Get(i);
@@ -748,9 +753,9 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 	}
 
 	// Process offline queue (every processQueueMinutes minutes)
-	if (now >= m_flNextQueueProcess)
+	if (now >= m_nextQueueProcess)
 	{
-		m_flNextQueueProcess = now + (g_CS2AConfig.general.processQueueMinutes * 60.0);
+		m_nextQueueProcess = now + (g_CS2AConfig.general.processQueueMinutes * 60.0);
 		if (g_CS2ADatabase.IsConnected() && g_CS2AOfflineQueue.HasItems())
 		{
 			g_CS2AOfflineQueue.ProcessQueue();
@@ -760,36 +765,37 @@ KHook::Return<void> CS2APlugin::Hook_GameFrame(IServerGameDLL *, bool simulating
 	// DB reconnection timer.
 	// IsConnecting() must be checked.
 	const int maxAttempts = g_CS2AConfig.general.maxReconnectAttempts;
-	if (m_bConfigLoaded && g_CS2ADatabase.IsInitialized() && !g_CS2ADatabase.IsConnected() && !g_CS2ADatabase.IsConnecting() && !m_bReconnectGaveUp
-		&& (maxAttempts <= 0 || m_iReconnectAttempts < maxAttempts) && now >= m_flNextReconnect)
+	const bool disconnected =
+		m_configLoaded && g_CS2ADatabase.IsInitialized() && !g_CS2ADatabase.IsConnected() && !g_CS2ADatabase.IsConnecting() && !m_reconnectGaveUp;
+	// Give up after the configured number of attempts (0 = unlimited) to stop log spam.
+	if (disconnected && maxAttempts > 0 && m_reconnectAttempts >= maxAttempts)
 	{
-		m_flNextReconnect = now + g_CS2AConfig.general.retryTime;
-		m_iReconnectAttempts++;
+		m_reconnectGaveUp = true;
+		MMU_LOG_WARN("Database reconnection failed after %d attempts. Giving up and running offline.\n", m_reconnectAttempts);
+		CS2A_ChatToAdminsT("The database is unreachable and no longer retried. Stored bans and blocks are not enforced until "
+						   "mm_admin_reload.\n");
+	}
+	else if (disconnected && now >= m_nextReconnect)
+	{
+		m_nextReconnect = now + g_CS2AConfig.general.retryTime;
+		m_reconnectAttempts++;
 
 		if (maxAttempts > 0)
 		{
-			MMU_LOG_INFO("Attempting database reconnection (attempt %d/%d)...\n", m_iReconnectAttempts, maxAttempts);
+			MMU_LOG_INFO("Attempting database reconnection (attempt %d/%d)...\n", m_reconnectAttempts, maxAttempts);
 		}
 		else
 		{
-			MMU_LOG_INFO("Attempting database reconnection (attempt %d)...\n", m_iReconnectAttempts);
+			MMU_LOG_INFO("Attempting database reconnection (attempt %d)...\n", m_reconnectAttempts);
 		}
 
 		g_CS2ADatabase.Connect(
-			[this, maxAttempts](bool success)
+			[this](bool success)
 			{
 				if (success)
 				{
 					MMU_LOG_INFO("Database reconnected!\n");
 					OnDatabaseReady();
-				}
-				// Give up after the configured number of attempts (0 = unlimited) to stop log spam.
-				else if (maxAttempts > 0 && m_iReconnectAttempts >= maxAttempts && !m_bReconnectGaveUp)
-				{
-					m_bReconnectGaveUp = true;
-					MMU_LOG_WARN("Database reconnection failed after %d attempts. Giving up and running offline.\n", maxAttempts);
-					CS2A_ChatToAdminsT("The database is unreachable and no longer retried. Stored bans and blocks are not enforced until "
-									   "mm_admin_reload.\n");
 				}
 			});
 	}
@@ -843,9 +849,9 @@ void CS2APlugin::OnLevelInit(char const *pMapName, char const *pMapEntities, cha
 
 	g_CS2AMapManager.OnMapStart();
 
-	if (m_bSkipLevelInitReload)
+	if (m_skipLevelInitReload)
 	{
-		m_bSkipLevelInitReload = false;
+		m_skipLevelInitReload = false;
 	}
 	else
 	{

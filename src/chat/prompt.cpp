@@ -5,7 +5,7 @@
 #include "src/command/system.h"
 #include "src/config/config.h"
 #include "src/player/manager.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 CS2AChatPrompts g_CS2APrompts;
 

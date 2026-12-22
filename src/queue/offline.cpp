@@ -2,7 +2,7 @@
 #include "utils/log.h"
 #include "src/common.h"
 #include "src/db/database.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 #include "src/utils/replace_file.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
@@ -11,26 +11,28 @@
 
 CS2AOfflineQueue g_CS2AOfflineQueue;
 
-static const char *QUEUE_DELIMITER = "---END_QUERY---";
+static const char *kDelimiter = "---END_QUERY---";
 // Ahead of an entry's query, when it has a note.
-static const std::string QUEUE_NOTE = "---NOTE---\t";
+static const std::string kNote = "---NOTE---\t";
 
 static std::string QueuePath()
 {
 	return CS2A_GamePath("addons/cs2admin/queue.txt");
 }
 
-static void ReportLostWrite(const char *why, const std::string &query)
+static void ReportLostWrite(const char *phrase, const std::string &query)
 {
-	MMU_LOG_ERROR("Database write lost (%s): %s\n", why, query.c_str());
-	CS2A_ChatToAdminsT("A database write was lost (%s). A ban or block it held lasts only until the server restarts, check the server log.\n", why);
+	MMU_LOG_ERROR("Database write lost: %s\n", query.c_str());
+	CS2A_ChatToAdminsT(phrase);
 }
 
 void CS2AOfflineQueue::Submit(const std::string &query, std::function<void()> onWritten, std::string note)
 {
-	if (m_entries.size() >= MAX_QUEUE_SIZE)
+	if (m_entries.size() >= kMaxQueueSize)
 	{
-		ReportLostWrite("queue full", query);
+		ReportLostWrite("The database queue is full and a write was lost. A ban or block it held lasts only until the server restarts, check the "
+						"server log.\n",
+						query);
 		return;
 	}
 
@@ -164,9 +166,11 @@ void CS2AOfflineQueue::ProcessQueue()
 			continue;
 		}
 
-		if (entry.attempts >= MAX_ATTEMPTS)
+		if (entry.attempts >= kMaxAttempts)
 		{
-			ReportLostWrite("too many failed attempts", entry.query);
+			ReportLostWrite("The database kept refusing a write and it was lost. A ban or block it held lasts only until the server restarts, "
+							"check the server log.\n",
+							entry.query);
 			m_entries.erase(m_entries.begin() + i);
 			dropped++;
 			continue;
@@ -177,7 +181,7 @@ void CS2AOfflineQueue::ProcessQueue()
 		i++;
 	}
 
-	// A failed query is only reported once a later one answers, and on a quiet server there may be none.
+	// sql_mm before 1.4 only shows a query failed once a later one answers, and on a quiet server there may be none.
 	if (waiting && sent == 0)
 	{
 		g_CS2ADatabase.Query("SELECT 1", [](ISQLQuery *) {});
@@ -202,9 +206,9 @@ void CS2AOfflineQueue::SaveToFile() const
 						 {
 							 if (!entry.note.empty())
 							 {
-								 file << QUEUE_NOTE << entry.note << "\n";
+								 file << kNote << entry.note << "\n";
 							 }
-							 file << entry.query << "\n" << QUEUE_DELIMITER << "\n";
+							 file << entry.query << "\n" << kDelimiter << "\n";
 						 }
 					 });
 }
@@ -224,7 +228,7 @@ void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 	m_loading = true;
 	while (std::getline(file, line))
 	{
-		if (line == QUEUE_DELIMITER)
+		if (line == kDelimiter)
 		{
 			if (!current.empty())
 			{
@@ -242,9 +246,9 @@ void CS2AOfflineQueue::LoadFromFile(const RestoreFn &restore)
 			}
 			note.clear();
 		}
-		else if (current.empty() && line.compare(0, QUEUE_NOTE.size(), QUEUE_NOTE) == 0)
+		else if (current.empty() && line.compare(0, kNote.size(), kNote) == 0)
 		{
-			note = line.substr(QUEUE_NOTE.size());
+			note = line.substr(kNote.size());
 		}
 		else
 		{

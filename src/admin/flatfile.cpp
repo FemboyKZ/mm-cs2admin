@@ -2,10 +2,11 @@
 #include "utils/log.h"
 #include "utils/str.h"
 #include "src/common.h"
-#include "utils/kv_parser.h"
+#include "src/config/kv_tree.h"
 
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
 #include <cctype>
@@ -72,68 +73,6 @@ static bool OpenConfig(const char *path, std::istringstream &out)
 
 namespace
 {
-	// A tree, since kv::ParseSection names only the innermost section and group overrides need their group's.
-	struct KvNode
-	{
-		std::string key;
-		std::string value;
-		bool section = false;
-		std::vector<KvNode> children;
-	};
-
-	void ReadChildren(std::istream &in, std::vector<KvNode> &out)
-	{
-		kv::Token tok = kv::NextToken(in);
-		while (tok.kind != kv::TokenType::EndOfFile && tok.kind != kv::TokenType::CloseBrace)
-		{
-			if (tok.kind != kv::TokenType::String)
-			{
-				tok = kv::NextToken(in);
-				continue;
-			}
-			KvNode node;
-			node.key = tok.value;
-			kv::Token next = kv::NextToken(in);
-			if (next.kind == kv::TokenType::OpenBrace)
-			{
-				node.section = true;
-				ReadChildren(in, node.children);
-			}
-			else if (next.kind == kv::TokenType::String)
-			{
-				node.value = next.value;
-			}
-			else
-			{
-				// Dropped rather than read as "", which would open an override to everyone.
-				MMU_LOG_WARN("Config: \"%s\" has no value.\n", node.key.c_str());
-				tok = next;
-				continue;
-			}
-			out.push_back(std::move(node));
-			tok = kv::NextToken(in);
-		}
-	}
-
-	bool LoadEntries(const char *path, std::vector<KvNode> &entries)
-	{
-		std::ifstream file(path);
-		if (!file.is_open())
-		{
-			return false;
-		}
-		std::vector<KvNode> roots;
-		ReadChildren(file, roots);
-		for (KvNode &root : roots)
-		{
-			for (KvNode &child : root.children)
-			{
-				entries.push_back(std::move(child));
-			}
-		}
-		return true;
-	}
-
 	std::string ConfigPath(const char *file)
 	{
 		return CS2A_GamePath(std::string("cfg/cs2admin/") + file);
@@ -166,7 +105,7 @@ void CS2AAdminManager::LoadFlatFileAdmins()
 
 	const std::string path = ConfigPath("admins.cfg");
 	std::vector<KvNode> entries;
-	if (!LoadEntries(path.c_str(), entries))
+	if (!CS2A_LoadKvEntries(path, entries))
 	{
 		MMU_LOG_INFO("No flat-file admins found at %s (this is normal if you only use DB admins).\n", path.c_str());
 		return;
@@ -189,7 +128,7 @@ void CS2AAdminManager::LoadFlatFileAdmins()
 			}
 			else if (key == "flags")
 			{
-				entry.flags = FlagsFromString(kvp.value.c_str());
+				entry.flags = CheckedFlags(kvp.value.c_str(), "admins.cfg: \"" + node.key + "\"");
 			}
 			else if (key == "immunity")
 			{
@@ -212,8 +151,6 @@ void CS2AAdminManager::LoadFlatFileAdmins()
 			continue;
 		}
 		entry.identity = normalized;
-		entry.steamid64 = ParseSteamID64(normalized);
-		entry.name = node.key;
 		MergeFlatFileAdmin(entry);
 	}
 
@@ -308,11 +245,11 @@ void CS2AAdminManager::LoadSimpleAdmins()
 
 		AdminEntry entry;
 		entry.identity = normalized;
-		entry.steamid64 = ParseSteamID64(normalized);
 
 		if (tokens.size() >= 2)
 		{
 			const std::string &flagToken = tokens[1];
+			const std::string where = "admins_simple.ini: " + normalized;
 
 			// Check for "@GroupName" format (pure group reference)
 			if (!flagToken.empty() && flagToken[0] == '@')
@@ -336,7 +273,7 @@ void CS2AAdminManager::LoadSimpleAdmins()
 					}
 					else
 					{
-						entry.flags = FlagsFromString(before.c_str());
+						entry.flags = CheckedFlags(before.c_str(), where);
 					}
 
 					// After colon: '@' prefix means group, otherwise it's flags
@@ -346,12 +283,12 @@ void CS2AAdminManager::LoadSimpleAdmins()
 					}
 					else if (!after.empty())
 					{
-						entry.flags |= FlagsFromString(after.c_str());
+						entry.flags |= CheckedFlags(after.c_str(), where);
 					}
 				}
 				else
 				{
-					entry.flags = FlagsFromString(flagToken.c_str());
+					entry.flags = CheckedFlags(flagToken.c_str(), where);
 				}
 			}
 		}
@@ -381,7 +318,7 @@ void CS2AAdminManager::LoadSimpleAdmins()
 void CS2AAdminManager::LoadFlatFileGroups()
 {
 	std::vector<KvNode> entries;
-	if (!LoadEntries(ConfigPath("admin_groups.cfg").c_str(), entries))
+	if (!CS2A_LoadKvEntries(ConfigPath("admin_groups.cfg"), entries))
 	{
 		return;
 	}
@@ -400,7 +337,7 @@ void CS2AAdminManager::LoadFlatFileGroups()
 			const std::string key = str::ToLower(kvp.key);
 			if (key == "flags")
 			{
-				group.flags = FlagsFromString(kvp.value.c_str());
+				group.flags = CheckedFlags(kvp.value.c_str(), "admin_groups.cfg: \"" + node.key + "\"");
 			}
 			else if (key == "immunity")
 			{
@@ -439,7 +376,7 @@ void CS2AAdminManager::LoadFlatFileGroups()
 void CS2AAdminManager::LoadFlatFileOverrides()
 {
 	std::vector<KvNode> entries;
-	if (!LoadEntries(ConfigPath("admin_overrides.cfg").c_str(), entries))
+	if (!CS2A_LoadKvEntries(ConfigPath("admin_overrides.cfg"), entries))
 	{
 		return;
 	}

@@ -21,3 +21,5 @@ ICS2AdminForwards *fwd = (ICS2AdminForwards *)g_SMAPI->MetaFactory(
 ```
 
 Forwards for bans, kicks, slays, comm blocks and map changes can block the action, the rest only notify.
+
+A mute or gag read back from the database, like when its player rejoins, fires no forward, only its end does. `IsMuted` and `IsGagged` tell which are in force.

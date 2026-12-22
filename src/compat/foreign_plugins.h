@@ -24,8 +24,7 @@ public:
 	void Shutdown();
 
 	// Re-run detection. Call once everything is loaded, whenever a plugin loads or unloads, and on config reload.
-	// unloading is the plugin going away, whose convars may still be registered.
-	void Refresh(PluginId unloading = 0);
+	void Refresh();
 
 	void SetClanTagListener(std::function<void()> listener)
 	{

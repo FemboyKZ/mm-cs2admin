@@ -11,9 +11,8 @@
 #include "src/queue/offline.h"
 #include "src/lang/translations.h"
 #include "src/utils/duration.h"
-#include "src/utils/history.h"
-#include "src/utils/print.h"
-#include "src/utils/discord_notify.h"
+#include "src/chat/print.h"
+#include "src/discord/notify.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
@@ -25,7 +24,7 @@
 CS2ACommManager g_CS2ACommManager;
 
 // Bypasses MaxMinutes and the unblock immunity check, as in SourceComms.
-static const uint32_t COMM_BYPASS_FLAG = CS2ADMIN_FLAG_CHEATS;
+static const uint32_t kBypassFlag = CS2ADMIN_FLAG_CHEATS;
 
 namespace
 {
@@ -48,15 +47,15 @@ namespace
 
 	// Indexed by the COMM_MUTE/COMM_GAG bits minus one: mute, gag, silence.
 	const BlockPhrases kPhrases[] = {
-		{"You have been muted for %s. Reason: %s\n", "You have been permanently muted. Reason: %s\n", "You have been muted for this session.\n",
-		 "%s muted %s for %s. Reason: %s\n", "%s permanently muted %s. Reason: %s\n", "%s session-muted %s.\n", "You have been unmuted.\n",
-		 "%s unmuted %s.\n"},
-		{"You have been gagged for %s. Reason: %s\n", "You have been permanently gagged. Reason: %s\n", "You have been gagged for this session.\n",
-		 "%s gagged %s for %s. Reason: %s\n", "%s permanently gagged %s. Reason: %s\n", "%s session-gagged %s.\n", "You have been ungagged.\n",
-		 "%s ungagged %s.\n"},
+		{"You have been muted for %s. Reason: %s\n", "You have been permanently muted. Reason: %s\n",
+		 "You have been muted for this session. Reason: %s\n", "%s muted %s for %s. Reason: %s\n", "%s permanently muted %s. Reason: %s\n",
+		 "%s session-muted %s. Reason: %s\n", "You have been unmuted.\n", "%s unmuted %s.\n"},
+		{"You have been gagged for %s. Reason: %s\n", "You have been permanently gagged. Reason: %s\n",
+		 "You have been gagged for this session. Reason: %s\n", "%s gagged %s for %s. Reason: %s\n", "%s permanently gagged %s. Reason: %s\n",
+		 "%s session-gagged %s. Reason: %s\n", "You have been ungagged.\n", "%s ungagged %s.\n"},
 		{"You have been silenced for %s. Reason: %s\n", "You have been permanently silenced. Reason: %s\n",
-		 "You have been silenced for this session.\n", "%s silenced %s for %s. Reason: %s\n", "%s permanently silenced %s. Reason: %s\n",
-		 "%s session-silenced %s.\n", "You have been unsilenced.\n", "%s unsilenced %s.\n"},
+		 "You have been silenced for this session. Reason: %s\n", "%s silenced %s for %s. Reason: %s\n", "%s permanently silenced %s. Reason: %s\n",
+		 "%s session-silenced %s. Reason: %s\n", "You have been unsilenced.\n", "%s unsilenced %s.\n"},
 	};
 
 	void RecordIssuer(int adminSlot, CommBlock &block)
@@ -122,7 +121,7 @@ bool CS2ACommManager::CanLiftBlock(int callerSlot, int targetSlot, int type) con
 		return true;
 	}
 
-	if (g_CS2AAdminManager.PlayerHasFlag(callerSlot, COMM_BYPASS_FLAG))
+	if (g_CS2AAdminManager.PlayerHasFlag(callerSlot, kBypassFlag))
 	{
 		return true;
 	}
@@ -140,7 +139,7 @@ bool CS2ACommManager::CanLiftBlock(int callerSlot, int targetSlot, int type) con
 bool CS2ACommManager::IsAllowedLength(int callerSlot, int minutes) const
 {
 	int maxLength = g_CS2AConfig.comms.maxMinutes;
-	if (maxLength <= 0 || callerSlot < 0 || g_CS2AAdminManager.PlayerHasFlag(callerSlot, COMM_BYPASS_FLAG))
+	if (maxLength <= 0 || callerSlot < 0 || g_CS2AAdminManager.PlayerHasFlag(callerSlot, kBypassFlag))
 	{
 		return true;
 	}
@@ -161,6 +160,7 @@ void CS2ACommManager::ApplyStoredBlock(int slot, int type, int remaining, const 
 	const bool announce = !block.active;
 	block.active = true;
 	block.session = false;
+	block.unstored = false;
 	block.reason = reason ? reason : "";
 	block.expires = remaining > 0 ? Plat_FloatTime() + remaining : 0.0;
 	block.bid = 0;
@@ -184,7 +184,7 @@ void CS2ACommManager::ApplyStoredBlock(int slot, int type, int remaining, const 
 	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", block.reason.c_str());
 }
 
-void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing)
+void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
 	if (!player)
@@ -239,7 +239,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 
 	g_CS2ADatabase.Query(
 		query.c_str(),
-		[this, slot, steamid64, ownSuffix, liftMissing, generation = m_commGeneration[slot]](ISQLQuery *result)
+		[this, slot, steamid64, ownSuffix, generations = m_commGeneration[slot]](ISQLQuery *result)
 		{
 			PlayerInfo *player = g_CS2APlayerManager.GetHeldBy(slot, steamid64);
 			if (!player)
@@ -249,12 +249,6 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 			if (!result)
 			{
 				player->checkFailed = true;
-				return;
-			}
-
-			// An admin changed this player's blocks while the query was in flight, so this answer is already out of date.
-			if (generation != m_commGeneration[slot])
-			{
 				return;
 			}
 
@@ -287,6 +281,11 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 										 issuerImmunity = g_CS2AConfig.comms.consoleImmunity;
 									 }
 									 uint64_t issuerSteamid64 = (noAid || !issuerAuth) ? 0 : ParseSteamID64(issuerAuth);
+									 // The row's join leaves out what the flat files add.
+									 if (AdminEntry issuer; issuerSteamid64 != 0 && g_CS2AAdminManager.LookupAdmin(issuerAuth, issuer))
+									 {
+										 issuerImmunity = std::max(issuerImmunity, issuer.immunity);
+									 }
 									 if (noAid && !byConsole)
 									 {
 										 auto it = m_issuers.find(IssuerKey(ownSuffix, type) + std::to_string(rs->GetInt64(8)));
@@ -308,6 +307,11 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 			// Nor has a block whose insert is still queued.
 			for (int type : {COMM_MUTE, COMM_GAG})
 			{
+				// An admin changed this block while the query was in flight, so this answer is already out of date.
+				if (generations[type - 1] != m_commGeneration[slot][type - 1])
+				{
+					continue;
+				}
 				CommBlock &block = Block(*player, type);
 				if (const Stored &row = stored[type - 1]; row.bid)
 				{
@@ -315,7 +319,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 					block.bid = row.bid;
 					continue;
 				}
-				if (!liftMissing || !block.active || block.session || HasPendingComm(steamid64, type))
+				if (!block.active || block.session || block.unstored || HasPendingComm(steamid64, type))
 				{
 					continue;
 				}
@@ -343,30 +347,28 @@ int CS2ACommManager::ActiveBlocks(int slot) const
 	return player ? (player->mute.active ? COMM_MUTE : 0) | (player->gag.active ? COMM_GAG : 0) : 0;
 }
 
-void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot, int type)
+bool CS2ACommManager::InsertComm(const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot, int type)
 {
-	if (!g_CS2ADatabase.IsInitialized())
+	if (!g_CS2ADatabase.AcceptsWrites())
 	{
 		MMU_LOG_WARN("Cannot insert comm: no database configured.\n");
-		return;
+		return false;
 	}
 
-	int lengthSec = (timeMinutes > 0 && timeMinutes <= INT_MAX / 60) ? timeMinutes * 60 : 0;
-	long long now = (long long)std::time(nullptr);
-	// As in CS2ABanManager::InsertBan.
-	const long long ends = std::min<long long>(now + lengthSec, INT_MAX);
+	const CS2ARowTimes times = CS2A_RowTimes(timeMinutes);
+	const long long now = times.created;
 
 	std::string query =
 		str::Format("INSERT INTO %s_comms (authid, name, created, ends, length, reason, aid, adminIp, sid, type) "
 					"VALUES ('%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %s, %d)",
 					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(authid).c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now,
-					ends, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
+					times.ends, times.length, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
 					g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_ServerIdSql().c_str(), type);
 
 	PendingComm pending;
 	pending.authSuffix = ExtractAuthSuffix(authid);
 	pending.type = type;
-	pending.ends = lengthSec > 0 ? ends : 0;
+	pending.ends = times.length > 0 ? times.ends : 0;
 	pending.reason = reason ? reason : "";
 	CommBlock issuer;
 	RecordIssuer(adminSlot, issuer);
@@ -378,11 +380,10 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 		m_issuers[IssuerKey(pending.authSuffix, type) + std::to_string(now)] = {issuer.issuerImmunity, issuer.issuerSteamid64, pending.ends};
 	}
 
-	const std::string note = "comm\t" + pending.authSuffix + "\t" + std::to_string(type) + "\t" + std::to_string(pending.ends) + "\t"
-							 + std::to_string(pending.issuerImmunity) + "\t" + std::to_string(pending.issuerSteamid64) + "\t" + pending.reason;
-
+	const std::string note = CommNote(pending);
 	// Otherwise the block only lives until the player reconnects.
 	g_CS2AOfflineQueue.Submit(query, m_pendingComms.Add(std::move(pending)), note);
+	return true;
 }
 
 void CS2ACommManager::ForgetPending(const std::string &authSuffix, int type)
@@ -390,6 +391,12 @@ void CS2ACommManager::ForgetPending(const std::string &authSuffix, int type)
 	m_pendingComms.EraseIf([&](const PendingComm &c) { return c.type == type && c.authSuffix == authSuffix; });
 	const std::string prefix = "comm\t" + authSuffix + "\t" + std::to_string(type) + "\t";
 	g_CS2AOfflineQueue.Cancel([&prefix](const std::string &note) { return note.compare(0, prefix.size(), prefix) == 0; });
+}
+
+std::string CS2ACommManager::CommNote(const PendingComm &comm)
+{
+	return "comm\t" + comm.authSuffix + "\t" + std::to_string(comm.type) + "\t" + std::to_string(comm.ends) + "\t"
+		   + std::to_string(comm.issuerImmunity) + "\t" + std::to_string(comm.issuerSteamid64) + "\t" + comm.reason;
 }
 
 std::function<void()> CS2ACommManager::RestorePending(const std::string &note)
@@ -430,7 +437,7 @@ bool CS2ACommManager::HasPendingComm(uint64_t steamid64, int type) const
 
 void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type, long long bid)
 {
-	if (!g_CS2ADatabase.IsInitialized() || !authid)
+	if (!g_CS2ADatabase.AcceptsWrites() || !authid)
 	{
 		return;
 	}
@@ -439,7 +446,9 @@ void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type, lo
 	long long now = (long long)std::time(nullptr);
 	const std::string targetMatch = g_CS2ADatabase.MatchAuth("authid", std::string(authid));
 
-	const std::string bound = CS2A_LiftBound(bid);
+	// An insert still pending can add a row after `bid`, as one resent after a crash does.
+	const bool pending = m_pendingComms.Any([&](const PendingComm &c) { return c.type == type && c.authSuffix == rawSuffix; });
+	const std::string bound = CS2A_LiftBound(pending ? 0 : bid, now);
 	std::string query =
 		str::Format("UPDATE %s_comms SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
 					"WHERE %s AND type = %d AND %s AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
@@ -463,31 +472,36 @@ bool CS2ACommManager::Apply(int targetSlot, int type, int minutes, const char *r
 
 	const bool mute = type == COMM_MUTE;
 	const bool session = minutes < 0;
-	const char *why = session ? (mute ? "Session mute" : "Session gag") : reason;
-	if (mute ? g_CS2AForwards.FireOnMutePlayer(targetSlot, adminSlot, minutes, why)
-			 : g_CS2AForwards.FireOnGagPlayer(targetSlot, adminSlot, minutes, why))
+	if (mute ? g_CS2AForwards.FireOnMutePlayer(targetSlot, adminSlot, minutes, reason)
+			 : g_CS2AForwards.FireOnGagPlayer(targetSlot, adminSlot, minutes, reason))
+	{
+		return false;
+	}
+	// A forward can kick them, which clears `target`.
+	if (!g_CS2APlayerManager.Get(targetSlot))
 	{
 		return false;
 	}
 
-	BumpGeneration(targetSlot);
+	m_commGeneration[targetSlot][type - 1]++;
 	CommBlock &block = Block(*target, type);
 	block.active = true;
 	block.session = session;
-	block.reason = why;
+	block.unstored = false;
+	block.reason = reason;
 	block.expires = minutes > 0 ? Plat_FloatTime() + minutes * 60.0 : 0.0;
 	block.bid = 0;
 	RecordIssuer(adminSlot, block);
 
-	if (persist && !session)
+	if (!session)
 	{
-		InsertComm(target->authid.c_str(), target->name.c_str(), minutes, reason, adminSlot, type);
+		block.unstored = !persist || !InsertComm(target->authid.c_str(), target->name.c_str(), minutes, reason, adminSlot, type);
 	}
 
-	const std::string logMsg = session
-								   ? str::Format("Session-%s \"%s\" (%s)", mute ? "muted" : "gagged", target->name.c_str(), target->authid.c_str())
-								   : str::Format("%s \"%s\" (%s) for %d min. Reason: %s", mute ? "Muted" : "Gagged", target->name.c_str(),
-												 target->authid.c_str(), minutes, reason);
+	const std::string logMsg =
+		session ? str::Format("Session-%s \"%s\" (%s). Reason: %s", mute ? "muted" : "gagged", target->name.c_str(), target->authid.c_str(), reason)
+				: str::Format("%s \"%s\" (%s) for %d min. Reason: %s", mute ? "Muted" : "Gagged", target->name.c_str(), target->authid.c_str(),
+							  minutes, reason);
 	CS2A_LogAction(adminSlot, logMsg.c_str());
 	return true;
 }
@@ -513,7 +527,7 @@ bool CS2ACommManager::Lift(int targetSlot, int type, int adminSlot, bool persist
 
 	FireLift(targetSlot, type, adminSlot);
 
-	BumpGeneration(targetSlot);
+	m_commGeneration[targetSlot][type - 1]++;
 	const long long bid = block.bid;
 	block = CommBlock();
 
@@ -544,7 +558,7 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 	}
 
 	const std::string why = CS2A_CleanReason(reason, ActionName(types, "Silenced", "Muted", "Gagged"));
-	if (types == COMM_SILENCE && g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, minutes, minutes < 0 ? "Session silence" : why.c_str()))
+	if (types == COMM_SILENCE && g_CS2AForwards.FireOnSilencePlayer(targetSlot, adminSlot, minutes, why.c_str()))
 	{
 		return 0;
 	}
@@ -564,17 +578,13 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 
 	const BlockPhrases &phrases = kPhrases[applied - 1];
 	auto adminName = [adminSlot](int viewer) { return g_CS2APlayerManager.GetAdminName(adminSlot, viewer); };
-	if (minutes < 0)
+	if (minutes <= 0)
 	{
-		CS2A_PrintToChatT(targetSlot, phrases.selfSession);
-		CS2A_ChatToAllEach([&](int s) { CS2A_PrintToChatT(s, phrases.allSession, adminName(s).c_str(), target->name.c_str()); });
-	}
-	else if (minutes == 0)
-	{
-		CS2A_PrintToChatT(targetSlot, phrases.selfPermanent, CS2A_TranslateReason(targetSlot, why).c_str());
-		CS2A_ChatToAllEach(
-			[&](int s)
-			{ CS2A_PrintToChatT(s, phrases.allPermanent, adminName(s).c_str(), target->name.c_str(), CS2A_TranslateReason(s, why).c_str()); });
+		const char *self = minutes < 0 ? phrases.selfSession : phrases.selfPermanent;
+		const char *all = minutes < 0 ? phrases.allSession : phrases.allPermanent;
+		CS2A_PrintToChatT(targetSlot, self, CS2A_TranslateReason(targetSlot, why).c_str());
+		CS2A_ChatToAllEach([&](int s)
+						   { CS2A_PrintToChatT(s, all, adminName(s).c_str(), target->name.c_str(), CS2A_TranslateReason(s, why).c_str()); });
 	}
 	else
 	{
@@ -588,7 +598,7 @@ int CS2ACommManager::BlockPlayer(int targetSlot, int types, int minutes, const c
 	}
 	const char *action =
 		minutes < 0 ? ActionName(applied, "Session Silence", "Session Mute", "Session Gag") : ActionName(applied, "Silence", "Mute", "Gag");
-	g_CS2ADiscord.NotifyOnPlayer(action, CS2ADiscord::Capture(adminSlot, targetSlot), minutes < 0 ? nullptr : why.c_str(), minutes < 0 ? -1 : minutes,
+	g_CS2ADiscord.NotifyOnPlayer(action, CS2ADiscord::Capture(adminSlot, targetSlot), why.c_str(), minutes < 0 ? -1 : minutes,
 								 CS2ADiscord::kColorRestrict);
 	return applied;
 }
@@ -652,89 +662,4 @@ void CS2ACommManager::CheckExpiredComms()
 			MMU_LOG_INFO("%s expired for \"%s\" (%s).\n", mute ? "Mute" : "Gag", player->name.c_str(), player->authid.c_str());
 		}
 	}
-}
-
-void CS2ACommManager::PrintCommsStatus(int targetSlot, int callerSlot)
-{
-	PlayerInfo *target = g_CS2APlayerManager.Get(targetSlot);
-	if (!target)
-	{
-		CS2A_ReplyToCommandT(callerSlot, "Invalid target.\n");
-		return;
-	}
-
-	CS2A_ReplyToCommandT(callerSlot, "Comm status for \"%s\" (%s):\n", target->name.c_str(), target->authid.c_str());
-
-	struct StatusPhrases
-	{
-		const char *session;
-		const char *timed;
-		const char *permanent;
-		const char *none;
-	};
-
-	static const StatusPhrases kStatus[] = {
-		{"  Muted: Session only\n", "  Muted: %s remaining. Reason: %s\n", "  Muted: Permanent. Reason: %s\n", "  Muted: No\n"},
-		{"  Gagged: Session only\n", "  Gagged: %s remaining. Reason: %s\n", "  Gagged: Permanent. Reason: %s\n", "  Gagged: No\n"},
-	};
-
-	for (int type : {COMM_MUTE, COMM_GAG})
-	{
-		const CommBlock &block = Block(*target, type);
-		const StatusPhrases &phrases = kStatus[type - 1];
-		if (!block.active)
-		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.none);
-		}
-		else if (block.session)
-		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.session);
-		}
-		else if (block.expires > 0.0)
-		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.timed, CS2A_FormatRemaining(callerSlot, block.expires - Plat_FloatTime()).c_str(),
-								 CS2A_TranslateReason(callerSlot, block.reason).c_str());
-		}
-		else
-		{
-			CS2A_ReplyToCommandT(callerSlot, phrases.permanent, CS2A_TranslateReason(callerSlot, block.reason).c_str());
-		}
-	}
-}
-
-void CS2ACommManager::ListComms(int callerSlot, const char *authid)
-{
-	const char *prefix = g_CS2AConfig.database.prefix.c_str();
-
-	std::string query = str::Format("SELECT c.created, a.user, c.length, c.type, "
-									"c.RemoveType, c.reason, c.ends, c.aid, c.adminIp "
-									"FROM %s_comms c LEFT JOIN %s_admins a ON a.aid = c.aid "
-									"WHERE %s ORDER BY c.created DESC LIMIT 10",
-									prefix, prefix, g_CS2ADatabase.MatchAuth("c.authid", std::string(authid)).c_str());
-
-	const std::string who = authid;
-	CS2A_ListHistory(
-		callerSlot, query,
-		[callerSlot, who]()
-		{
-			CS2A_ReplyToCommandT(callerSlot, "Comm history for %s (last 10):\n", who.c_str());
-			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_Translate(callerSlot, "Date").c_str(),
-								 CS2A_Translate(callerSlot, "Admin").c_str(), CS2A_Translate(callerSlot, "Type").c_str(),
-								 CS2A_Translate(callerSlot, "Length").c_str(), "R", CS2A_Translate(callerSlot, "Reason").c_str());
-		},
-		[callerSlot](ISQLResult *rs)
-		{
-			const std::string admin = CS2A_HistoryAdmin(callerSlot, rs->GetString(1), rs->GetInt(7), rs->GetString(8));
-			const int length = rs->GetInt(2);
-			int type = rs->GetInt(3);
-			const char *reason = rs->GetString(5);
-
-			const std::string typeStr = (type == COMM_MUTE)  ? CS2A_Translate(callerSlot, "Mute")
-										: (type == COMM_GAG) ? CS2A_Translate(callerSlot, "Gag")
-															 : "?";
-			CS2A_ReplyToCommandT(callerSlot, "  %-12s %-16s %-6s %-12s %-4s %s\n", CS2A_FormatDate(rs->GetInt64(0)).c_str(), admin.c_str(),
-								 typeStr.c_str(), CS2A_FormatLength(callerSlot, length).c_str(),
-								 CS2A_HistoryStatus(rs->GetString(4), length, rs->GetInt64(6)), reason ? reason : "");
-		},
-		[callerSlot, who]() { CS2A_ReplyToCommandT(callerSlot, "No comm blocks found for %s.\n", who.c_str()); });
 }

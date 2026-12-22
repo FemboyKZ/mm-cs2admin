@@ -13,7 +13,7 @@
 #include "src/map/manager.h"
 #include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 #include "sdk/entity/ccsplayercontroller.h"
 #include "interfaces/cs2rockthevote/ics2rtv.h"
 
@@ -30,28 +30,6 @@
 
 namespace menuflow
 {
-	// Split a comma-separated config list, trimming whitespace around each entry.
-	static std::vector<std::string> SplitCsv(const std::string &raw)
-	{
-		std::vector<std::string> out;
-		size_t pos = 0;
-		while (pos <= raw.size())
-		{
-			const size_t comma = raw.find(',', pos);
-			const std::string tok = str::Trim(raw.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
-			if (!tok.empty())
-			{
-				out.push_back(tok);
-			}
-			if (comma == std::string::npos)
-			{
-				break;
-			}
-			pos = comma + 1;
-		}
-		return out;
-	}
-
 	// "12 minutes left", "permanent" or "session" for an active comm block.
 	static std::string BlockRemaining(int slot, const CommBlock &block)
 	{
@@ -150,7 +128,7 @@ namespace menuflow
 		std::vector<AdminMenuItem> items;
 		auto add = [&items, slot](int minutes) { items.push_back({CS2A_FormatDuration(slot, minutes), std::to_string(minutes), false}); };
 		bool tooLong = false;
-		for (const std::string &tok : SplitCsv(g_CS2AConfig.menu.durations))
+		for (const std::string &tok : g_CS2AConfig.menu.durations)
 		{
 			if (str::ToLower(tok) == "session")
 			{
@@ -180,17 +158,11 @@ namespace menuflow
 		return items;
 	}
 
-	bool IsReasonPreset(const std::string &reason)
-	{
-		const std::vector<std::string> presets = SplitCsv(g_CS2AConfig.menu.reasons);
-		return std::find(presets.begin(), presets.end(), reason) != presets.end();
-	}
-
 	// Reason presets with "Other" last, which asks in chat.
 	static std::vector<std::string> ReasonOptions(int slot)
 	{
 		std::vector<std::string> reasons;
-		for (const std::string &reason : SplitCsv(g_CS2AConfig.menu.reasons))
+		for (const std::string &reason : g_CS2AConfig.menu.reasons)
 		{
 			std::string lower = str::ToLower(reason);
 			if (lower != "other")
@@ -216,7 +188,7 @@ namespace menuflow
 		{
 			mmu::Args args;
 			args.Set(cmd == "addban" ? "steamid" : "player", target).Set("time", minutes).Set("reason", reason);
-			g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), args, s);
+			g_CS2ACommandSystem.Dispatch(cmd.c_str(), args, s);
 		};
 	}
 
@@ -254,7 +226,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = true;
 		options.keepOpen = true;
-		g_AdminMenus.ShowForm(
+		g_CS2AMenus.ShowForm(
 			slot, title.c_str(), fields, confirm.c_str(),
 			[timed, durations, reasons, apply](int s, const std::vector<int> &values)
 			{
@@ -268,7 +240,7 @@ namespace menuflow
 				const std::string minutes = timed ? durations[duration].info : std::string();
 				if (choice < static_cast<int>(reasons.size()) - 1)
 				{
-					g_AdminMenus.CancelMenu(s);
+					g_CS2AMenus.CancelMenu(s);
 					apply(s, minutes, reasons[choice]);
 					return;
 				}
@@ -277,12 +249,12 @@ namespace menuflow
 					s,
 					[apply, minutes](int s2, const std::string &text)
 					{
-						g_AdminMenus.CancelMenu(s2);
+						g_CS2AMenus.CancelMenu(s2);
 						apply(s2, minutes, text);
 					},
-					[](int s2) { g_AdminMenus.Resume(s2); });
+					[](int s2) { g_CS2AMenus.Resume(s2); });
 				// After Prompt, a prompt it replaces resumes the slot's menu.
-				g_AdminMenus.Suspend(s);
+				g_CS2AMenus.Suspend(s);
 			},
 			options);
 	}
@@ -303,7 +275,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.rebuild = [cmd, verb, timed, push](int s) { StartPunishFlow(s, cmd, verb, timed, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, pickTitle.c_str(), players,
 			[cmd, verb, timed, players](int s, int item, const std::string &target)
 			{
@@ -344,7 +316,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.rebuild = [push](int s) { StartOfflineBanFlow(s, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Add ban: select player").c_str(), items,
 			[items](int s, int item, const std::string &steamid)
 			{
@@ -372,14 +344,14 @@ namespace menuflow
 		options.push = push;
 		options.rebuild = [cmd, verb, includeBots, excludeSelf, commFilter, push](int s)
 		{ StartTargetOnlyFlow(s, cmd, verb, includeBots, excludeSelf, commFilter, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, title.c_str(), players, [cmd](int s, int, const std::string &target)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s); }, options);
+			{ g_CS2ACommandSystem.Dispatch(cmd.c_str(), mmu::Args().Set("player", target), s); }, options);
 	}
 
 	static void DispatchMap(int slot, const std::string &map)
 	{
-		g_CS2ACommandSystem.DispatchConsoleCommand("map", mmu::Args().Set("map", map), slot);
+		g_CS2ACommandSystem.Dispatch("map", mmu::Args().Set("map", map), slot);
 	}
 
 	// info = what !map takes for it.
@@ -418,7 +390,7 @@ namespace menuflow
 		options.push = push;
 		options.mapList = true;
 		options.rebuild = [push](int s) { StartMapFlow(s, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Change Map").c_str(), items, [](int s, int, const std::string &map) { DispatchMap(s, map); }, options);
 	}
 
@@ -429,7 +401,7 @@ namespace menuflow
 
 		AdminMenuBridge::Options options;
 		options.mapList = true;
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Matching Maps").c_str(), MapItems(matches), [](int s, int, const std::string &map) { DispatchMap(s, map); },
 			options);
 	}
@@ -460,13 +432,13 @@ namespace menuflow
 		options.push = true;
 		options.layout = MenuLayout::Grid;
 		options.tiles = MenuTileSize::Medium;
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Give: select weapon").c_str(), BuildWeaponItems(slot),
 			[target](int s, int, const std::string &classname)
 			{
 				mmu::Args args;
 				args.Set("player", target).Set("weapon", classname);
-				g_CS2ACommandSystem.DispatchConsoleCommand("give", args, s);
+				g_CS2ACommandSystem.Dispatch("give", args, s);
 			},
 			options);
 	}
@@ -484,7 +456,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.rebuild = [push](int s) { StartGiveFlow(s, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Give: select player").c_str(), players,
 			[](int s, int, const std::string &target) { ShowWeaponPicker(s, target); }, options);
 	}
@@ -532,7 +504,7 @@ namespace menuflow
 		AdminMenuBridge::Options pickOptions;
 		pickOptions.push = push;
 		pickOptions.rebuild = [push](int s) { StartCommsFlow(s, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Gag / Mute: select player").c_str(), players,
 			[players](int s, int item, const std::string &target)
 			{
@@ -559,13 +531,13 @@ namespace menuflow
 				const std::string name = players[item].text;
 				AdminMenuBridge::Options actionOptions;
 				actionOptions.push = true;
-				g_AdminMenus.ShowMenu(
+				g_CS2AMenus.ShowMenu(
 					s, (CS2A_Translate(s, "Gag / Mute") + ": " + name).c_str(), items,
 					[name, target](int s2, int, const std::string &cmd)
 					{
 						if (!IsTimed(cmd))
 						{
-							g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s2);
+							g_CS2ACommandSystem.Dispatch(cmd.c_str(), mmu::Args().Set("player", target), s2);
 							return;
 						}
 						ShowPunishForm(s2, PunishVerb(cmd), name, true, DispatchPunish(cmd, target));
@@ -640,7 +612,7 @@ namespace menuflow
 		options.layout = MenuLayout::Showcase;
 		options.image = team == CS_TEAM_CT ? "ct_logo" : team == CS_TEAM_T ? "t_logo" : "";
 		options.rebuild = [target, push](int s) { ShowPlayerPage(s, target, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, name.c_str(), items,
 			[target, name](int s, int, const std::string &cmd)
 			{
@@ -654,7 +626,7 @@ namespace menuflow
 					ShowWeaponPicker(s, target);
 					return;
 				}
-				g_CS2ACommandSystem.DispatchConsoleCommand(cmd.c_str(), mmu::Args().Set("player", target), s);
+				g_CS2ACommandSystem.Dispatch(cmd.c_str(), mmu::Args().Set("player", target), s);
 			},
 			options);
 	}
@@ -671,7 +643,7 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.rebuild = [push](int s) { StartPlayersFlow(s, push); };
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Players").c_str(), players, [](int s, int, const std::string &target) { ShowPlayerPage(s, target, true); },
 			options);
 	}
@@ -704,9 +676,9 @@ namespace menuflow
 		AdminMenuBridge::Options options;
 		options.push = push;
 		options.rebuild = [push](int s) { StartExecCfgFlow(s, push); };
-		g_AdminMenus.ShowMenu(
-			slot, CS2A_Translate(slot, "Execute Config").c_str(), items, [](int s, int, const std::string &file)
-			{ g_CS2ACommandSystem.DispatchConsoleCommand("execcfg", mmu::Args().Set("file", file), s); }, options);
+		g_CS2AMenus.ShowMenu(
+			slot, CS2A_Translate(slot, "Execute Config").c_str(), items,
+			[](int s, int, const std::string &file) { g_CS2ACommandSystem.Dispatch("execcfg", mmu::Args().Set("file", file), s); }, options);
 	}
 
 	// SourceMod's sm_admin: every admin tool the caller may use, in SourceMod's categories.
@@ -731,8 +703,7 @@ namespace menuflow
 		{"Player Commands", "Comm History", "listcomms", [](int s) { StartTargetOnlyFlow(s, "listcomms", "List Comms", false, false, 0, true); }},
 		{"Player Commands", "Ban Disconnected", "addban", [](int s) { StartOfflineBanFlow(s, true); }},
 		{"Server Commands", "Change Map", "map", [](int s) { StartMapFlow(s, true); }},
-		{"Server Commands", "Reload Admins", "reloadadmins",
-		 [](int s) { g_CS2ACommandSystem.DispatchConsoleCommand("reloadadmins", mmu::Args(), s); }},
+		{"Server Commands", "Reload Admins", "reloadadmins", [](int s) { g_CS2ACommandSystem.Dispatch("reloadadmins", mmu::Args(), s); }},
 		{"Server Commands", "Execute Config", "execcfg", [](int s) { StartExecCfgFlow(s, true); }},
 	};
 
@@ -761,7 +732,7 @@ namespace menuflow
 		}
 		AdminMenuBridge::Options options;
 		options.rebuild = &StartAdminMenu;
-		g_AdminMenus.ShowMenu(
+		g_CS2AMenus.ShowMenu(
 			slot, CS2A_Translate(slot, "Admin Menu").c_str(), items,
 			[](int s, int, const std::string &info)
 			{
@@ -777,6 +748,6 @@ namespace menuflow
 	// True when slot is a real player and the menu plugin can render a picker.
 	bool MenuPickerAvailable(int slot)
 	{
-		return mmu::ValidSlot(slot) && g_AdminMenus.Available();
+		return mmu::ValidSlot(slot) && g_CS2AMenus.Available();
 	}
 } // namespace menuflow

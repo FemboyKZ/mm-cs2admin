@@ -29,6 +29,8 @@ Shared maplist with [mm-cs2rockthevote](https://github.com/FemboyKZ/mm-cs2rockth
 5. Create a new file called `maplist.txt` or rename the bundled `maplist.example.txt` file to it, then add your maps to the file.
    Not needed when mm-cs2rockthevote uses the CS2KZ API pool (`KzApiMaplist`).
 
+When updating, keep your own `core.cfg` and `adminmenu_cfgs.txt`: the archive holds the default ones.
+
 The cs2admin plugin reads SourceMod's admin configuration files, so the following articles are valid here too:
 
 - [Adding Admins](<https://wiki.alliedmods.net/Adding_Admins_(SourceMod)>)

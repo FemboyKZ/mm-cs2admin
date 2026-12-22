@@ -7,6 +7,8 @@
 #include "src/command/system.h"
 #include "src/cs2admin.h"
 
+#include <cstdlib>
+
 // Console commands (server-side)
 // Note: most mm_ commands are auto-registered by CS2ACommandSystem::RegisterConsoleCommands() as mirrors of chat commands.
 // Only console-only commands are defined here.
@@ -16,10 +18,16 @@ CON_COMMAND_F(mm_admin_reload, "Reload CS2Admin config and admins", FCVAR_NONE)
 	g_ThisPlugin.ReloadAll(true);
 }
 
+// The web panel sends it after an admin edit.
+CON_COMMAND_F(sm_rehash, "Same as mm_rehash", FCVAR_NONE)
+{
+	g_CS2ACommandSystem.Dispatch("reloadadmins", mmu::Args(), -1);
+}
+
 // SourceMod's name for mm_reloadadmins.
 CON_COMMAND_F(mm_rehash, "Rebuild admin cache from database and flat files", FCVAR_NONE)
 {
-	g_CS2ACommandSystem.DispatchConsoleCommand("reloadadmins", mmu::Args(), -1);
+	g_CS2ACommandSystem.Dispatch("reloadadmins", mmu::Args(), -1);
 }
 
 CON_COMMAND_F(mm_admin_version, "Display CS2Admin version", FCVAR_NONE)
@@ -81,7 +89,7 @@ CON_COMMAND_F(sc_fw_block, "Web panel: mute/gag/silence a player (RCON)", FCVAR_
 	// The panel's row has the issuer and the reason. A block sent by hand has none.
 	if (g_CS2ACommManager.ActiveBlocks(targetSlot) & type)
 	{
-		g_CS2ACommManager.VerifyComms(targetSlot, g_CS2APlayerManager.Get(targetSlot)->steamid64, false);
+		g_CS2ACommManager.VerifyComms(targetSlot, g_CS2APlayerManager.Get(targetSlot)->steamid64);
 	}
 }
 

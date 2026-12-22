@@ -18,7 +18,7 @@ void CS2APlayerManager::OnClientConnected(int slot, const char *name, uint64_t x
 		auto it = m_carried.find(xuid);
 		if (it != m_carried.end())
 		{
-			if (Plat_FloatTime() - it->second.since < CARRY_TIME)
+			if (Plat_FloatTime() - it->second.since < kCarryTime)
 			{
 				p->mute = std::move(it->second.mute);
 				p->gag = std::move(it->second.gag);
@@ -43,7 +43,7 @@ void CS2APlayerManager::OnClientDisconnect(int slot, bool left)
 		else if (p->mute.active || p->gag.active || !p->adminPassword.empty() || p->historyShown || p->sleuthShown)
 		{
 			const double now = Plat_FloatTime();
-			std::erase_if(m_carried, [now](const auto &entry) { return now - entry.second.since >= CARRY_TIME; });
+			std::erase_if(m_carried, [now](const auto &entry) { return now - entry.second.since >= kCarryTime; });
 			m_carried[p->steamid64] = {now, p->mute, p->gag, p->adminPassword, p->historyShown, p->sleuthShown};
 		}
 	}
@@ -114,7 +114,7 @@ void CS2APlayerManager::AddDisconnectedPlayer(const PlayerInfo &player)
 										[&dc](const DisconnectedPlayer &existing) { return existing.steamid64 == dc.steamid64; }),
 						 m_disconnected.end());
 
-	if ((int)m_disconnected.size() >= MAX_DISCONNECTED)
+	if ((int)m_disconnected.size() >= kMaxDisconnected)
 	{
 		m_disconnected.erase(m_disconnected.begin());
 	}

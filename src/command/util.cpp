@@ -4,7 +4,7 @@
 #include "src/config/config.h"
 #include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 #include <tier0/icvar.h>
 

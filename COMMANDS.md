@@ -17,7 +17,7 @@
 | `!silence`      | `!silence <target> [time=] [reason=]`      | `j` (Chat)      | Silence a player (mute + gag). Time in minutes (supports suffixes: h/d/w/mo), 0 = permanent.  |
 | `!unsilence`    | `!unsilence <target>`                      | `j` (Chat)      | Unsilence a player (unmute + ungag).                                                          |
 | `!comms`        | `!comms [target]`                          | open            | Show your comm restrictions, or another player's with `!listcomms` access.                    |
-| `!listbans`     | `!listbans <target\|steamid>`              | `d` (Ban)       | Last 10 bans for a player, online or by SteamID.                                              |
+| `!listbans`     | `!listbans <target\|steamid\|ip>`          | `d` (Ban)       | Last 10 bans for a player, SteamID or IP. An online player's IP bans are included.            |
 | `!listcomms`    | `!listcomms <target\|steamid>`             | `j` (Chat)      | Last 10 comm blocks for a player, online or by SteamID.                                       |
 | `!admin`        | `!admin`                                   | `b` (Generic)   | SourceMod-style admin menu with every admin tool you can use. Needs mm-cs2menus.              |
 | `!who`          | `!who [target]`                            | `b` (Generic)   | List online admins with their flags, group and immunity, or show one player's.                |
@@ -76,14 +76,15 @@ For an admin who is only in the flat files, that immunity is known on the server
 
 ## Console / RCON Commands
 
-| Command            | Usage                                   | Description                                                           |
-| ------------------ | --------------------------------------- | --------------------------------------------------------------------- |
-| `mm_admin_reload`  | `mm_admin_reload`                       | Reload config, maplists and admin cache, re-verify connected players. |
-| `mm_rehash`        | `mm_rehash`                             | Same as `mm_reloadadmins`, under SourceMod's name.                    |
-| `mm_admin_version` | `mm_admin_version`                      | Display the loaded CS2Admin version.                                  |
-| `sc_fw_block`      | `sc_fw_block <type> <length> <steamid>` | (Web panel RCON) Mute (1), gag (2) or silence (3). Length in seconds. |
-| `sc_fw_unmute`     | `sc_fw_unmute <steamid>`                | (Web panel RCON) Unmute a connected player.                           |
-| `sc_fw_ungag`      | `sc_fw_ungag <steamid>`                 | (Web panel RCON) Ungag a connected player.                            |
+| Command            | Usage                                   | Description                                                                                                                                              |
+| ------------------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mm_admin_reload`  | `mm_admin_reload`                       | Reload config, translations, tags, map lists and admins, and re-check connected players. Reloading mm-cs2rockthevote's maps can cancel its running vote. |
+| `mm_rehash`        | `mm_rehash`                             | Same as `mm_reloadadmins`, under SourceMod's name.                                                                                                       |
+| `sm_rehash`        | `sm_rehash`                             | (Web panel RCON) Same as `mm_rehash`, sent after an admin edit.                                                                                          |
+| `mm_admin_version` | `mm_admin_version`                      | Display the loaded CS2Admin version.                                                                                                                     |
+| `sc_fw_block`      | `sc_fw_block <type> <length> <steamid>` | (Web panel RCON) Mute (1), gag (2) or silence (3). Length in seconds.                                                                                    |
+| `sc_fw_unmute`     | `sc_fw_unmute <steamid>`                | (Web panel RCON) Unmute a connected player.                                                                                                              |
+| `sc_fw_ungag`      | `sc_fw_ungag <steamid>`                 | (Web panel RCON) Ungag a connected player.                                                                                                               |
 
 ## Target Selectors
 

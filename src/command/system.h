@@ -54,9 +54,9 @@ public:
 	// Run a chat command's handler from outside chat, like a menu flow ending in the command.
 	// cmdName = command name without "mm_" prefix (e.g. "who").
 	// slot = player slot (-1 for server console).
-	void DispatchConsoleCommand(const char *cmdName, const mmu::Args &args, int slot);
+	void Dispatch(const char *cmdName, const mmu::Args &args, int slot);
 	// The same with the args still text, like an mm_ console command's.
-	void DispatchConsoleLine(const char *cmdName, const std::string &line, int slot);
+	void DispatchLine(const char *cmdName, const std::string &line, int slot);
 
 	// Replies with the command's usage phrase.
 	void ReplyUsage(int slot, const char *name) const;

@@ -91,6 +91,6 @@ private:
 	CS2MenusClient m_menus;
 };
 
-extern AdminMenuBridge g_AdminMenus;
+extern AdminMenuBridge g_CS2AMenus;
 
 #endif // _INCLUDE_CS2A_MENU_BRIDGE_H_

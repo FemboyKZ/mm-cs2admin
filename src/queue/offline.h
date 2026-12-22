@@ -30,9 +30,6 @@ public:
 	// Called periodically from GameFrame and after a (re)connect.
 	void ProcessQueue();
 
-	// Persist the journal to disk
-	void SaveToFile() const;
-
 	// Load the journal from disk (called on plugin load)
 	using RestoreFn = std::function<std::function<void()>(const std::string &note)>;
 	void LoadFromFile(const RestoreFn &restore = nullptr);
@@ -42,8 +39,6 @@ public:
 	{
 		return !m_entries.empty();
 	}
-
-	static constexpr size_t MAX_QUEUE_SIZE = 500;
 
 private:
 	struct Entry
@@ -65,7 +60,11 @@ private:
 	void OnAnswer(uint64_t id, bool written);
 	void OnProbe(bool serverUp);
 
-	static constexpr int MAX_ATTEMPTS = 5;
+	// Persist the journal to disk
+	void SaveToFile() const;
+
+	static constexpr size_t kMaxQueueSize = 500;
+	static constexpr int kMaxAttempts = 5;
 
 	std::vector<Entry> m_entries;
 	uint64_t m_nextId = 1;

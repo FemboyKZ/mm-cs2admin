@@ -5,6 +5,7 @@
 #include "utils/config_blocks.h"
 
 #include <string>
+#include <vector>
 
 struct GeneralCfg : mmu::config::GeneralBlock
 {
@@ -66,7 +67,7 @@ struct DiscordCfg
 struct ChatFloodCfg
 {
 	float cooldown = 0.75f; // Messages closer together are rapid
-	int maxMessages = 5;    // Rapid messages in a row until one is blocked
+	int maxMessages = 5;    // Rapid messages in a row until they are blocked, up to a pause
 	int gagMinutes = 0;     // Auto-gag length (0 = block only)
 };
 
@@ -98,10 +99,10 @@ struct TagsCfg
 // Only used when the mm-cs2menus plugin is loaded, no-arg targeting commands then open a picker instead of printing usage.
 struct MenuCfg
 {
-	// Comma-separated duration presets (minutes, 0 = permanent) for the ban/mute/gag/silence picker.
-	std::string durations = "30,60,180,1440,10080,0";
-	// Comma-separated reason presets for the punish forms. "Other", typed in chat, is always added.
-	std::string reasons = "Cheating,Toxicity,Spam,Advertising,Ban Evasion";
+	// Duration presets (minutes, 0 = permanent) for the ban/mute/gag/silence picker.
+	std::vector<std::string> durations = {"30", "60", "180", "1440", "10080", "0"};
+	// Reason presets for the punish forms. "Other", typed in chat, is always added.
+	std::vector<std::string> reasons = {"Cheating", "Toxicity", "Spam", "Advertising", "Ban Evasion"};
 };
 
 struct CS2AConfig

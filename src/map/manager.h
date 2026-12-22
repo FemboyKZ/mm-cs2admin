@@ -31,11 +31,8 @@ public:
 	void LoadMapList();
 	void ReloadRtvMaps();
 
-	// Find a map by partial map or display name. False if not found or ambiguous, outMatches then gets the ambiguous ones.
-	bool FindMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches = nullptr) const;
-
 	// What `input` names: a listed map, a workshop id or a map file on disk.
-	// error comes back in the language of `slot`, as it does from the lookups below.
+	// error comes back in the language of `slot`, as it does from ChangeMap. outMatches gets the maps an ambiguous name matched.
 	bool ResolveMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches = nullptr) const;
 
 	// Execute the map change. Returns true on success.
@@ -62,8 +59,8 @@ public:
 	// and RefreshRtv's vote start hook keeps a new one from starting while ours is busy.
 	void CancelRtvVote();
 
-	// Call from AllPluginsLoaded, OnPluginLoad and, with the departing plugin's id, OnPluginUnload.
-	void RefreshRtv(PluginId unloading = 0);
+	// Call from AllPluginsLoaded, OnPluginLoad and OnPluginUnload.
+	void RefreshRtv();
 
 	bool HasRtv() const
 	{
@@ -85,6 +82,9 @@ public:
 private:
 	// rtv's list while it is loaded, cfg/maplist.txt otherwise.
 	std::vector<MapEntry> Maps() const;
+
+	// Find a map by partial map or display name. False if not found or ambiguous, outMatches then gets the ambiguous ones.
+	bool FindMap(int slot, const std::string &input, MapEntry &out, std::string &error, std::vector<MapEntry> *outMatches = nullptr) const;
 
 	// Scan <gamedir>/maps for local map files populating m_localMaps.
 	// Used as a fallback when the maplist misses.

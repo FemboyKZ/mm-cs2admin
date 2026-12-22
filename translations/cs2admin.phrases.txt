@@ -82,10 +82,15 @@
 		"en"	"{red}Database not available.\n"
 		"chi"	"{red}数据库不可用。\n"
 	}
-	"A database write was lost (%s). A ban or block it held lasts only until the server restarts, check the server log.\n"
+	"The database queue is full and a write was lost. A ban or block it held lasts only until the server restarts, check the server log.\n"
 	{
-		"en"	"{red}A database write was lost ({default}%s{red}). A ban or block it held lasts only until the server restarts, check the server log.\n"
-		"chi"	"{red}一次数据库写入丢失({default}%s{red})。其中的封禁或禁言只在服务器重启前有效，请检查服务器日志。\n"
+		"en"	"{red}The database queue is full and a write was lost. A ban or block it held lasts only until the server restarts, check the server log.\n"
+		"chi"	"{red}数据库队列已满，一次写入丢失。其中的封禁或禁言只在服务器重启前有效，请检查服务器日志。\n"
+	}
+	"The database kept refusing a write and it was lost. A ban or block it held lasts only until the server restarts, check the server log.\n"
+	{
+		"en"	"{red}The database kept refusing a write and it was lost. A ban or block it held lasts only until the server restarts, check the server log.\n"
+		"chi"	"{red}数据库多次拒绝一次写入，该写入已丢失。其中的封禁或禁言只在服务器重启前有效，请检查服务器日志。\n"
 	}
 	"The database is unreachable and no longer retried. Stored bans and blocks are not enforced until mm_admin_reload.\n"
 	{
@@ -141,6 +146,11 @@
 	}
 
 	// General: target errors
+	"Unknown target group."
+	{
+		"en"	"{red}Unknown target group."
+		"chi"	"{red}未知的目标组。"
+	}
 	"No matching players found."
 	{
 		"en"	"{red}No matching players found."
@@ -508,15 +518,15 @@
 		"en"	"{red}You have been permanently muted. Reason: {default}%s\n"
 		"chi"	"{red}你已被永久禁止使用语音。原因: {default}%s\n"
 	}
-	"You have been muted for this session.\n"
+	"You have been muted for this session. Reason: %s\n"
 	{
-		"en"	"{red}You have been muted for this session.\n"
-		"chi"	"{red}你在本局游戏中已被禁止使用语音。\n"
+		"en"	"{red}You have been muted for this session. Reason: {default}%s\n"
+		"chi"	"{red}你在本局游戏中已被禁止使用语音。原因: {default}%s\n"
 	}
-	"You have been silenced for this session.\n"
+	"You have been silenced for this session. Reason: %s\n"
 	{
-		"en"	"{red}You have been silenced for this session.\n"
-		"chi"	"{red}你在本次会话中已被双重禁言。\n"
+		"en"	"{red}You have been silenced for this session. Reason: {default}%s\n"
+		"chi"	"{red}你在本次会话中已被双重禁言。原因: {default}%s\n"
 	}
 	"You have been unmuted.\n"
 	{
@@ -538,10 +548,10 @@
 		"en"	"{red}You have been permanently gagged. Reason: {default}%s\n"
 		"chi"	"{red}你已被永久禁言。原因: {default}%s\n"
 	}
-	"You have been gagged for this session.\n"
+	"You have been gagged for this session. Reason: %s\n"
 	{
-		"en"	"{red}You have been gagged for this session.\n"
-		"chi"	"{red}你在本局游戏中已被禁言。\n"
+		"en"	"{red}You have been gagged for this session. Reason: {default}%s\n"
+		"chi"	"{red}你在本局游戏中已被禁言。原因: {default}%s\n"
 	}
 	"You have been ungagged.\n"
 	{
@@ -556,17 +566,17 @@
 	"You have been silenced for %s. Reason: %s\n"
 	{
 		"en"	"{red}You have been silenced for {default}%s{red}. Reason: {default}%s\n"
-		"chi"	"{red}你已被禁用语音 {default}%s{red}。原因: {default}%s\n"
+		"chi"	"{red}你已被双重禁言 {default}%s{red}。原因: {default}%s\n"
 	}
 	"You have been permanently silenced. Reason: %s\n"
 	{
 		"en"	"{red}You have been permanently silenced. Reason: {default}%s\n"
-		"chi"	"{red}你已被永久禁用语音。原因: {default}%s\n"
+		"chi"	"{red}你已被永久双重禁言。原因: {default}%s\n"
 	}
 	"You have been unsilenced.\n"
 	{
 		"en"	"You have been unsilenced.\n"
-		"chi"	"你的语音禁用已被解除。\n"
+		"chi"	"你的双重禁言已被解除。\n"
 	}
 
 	// Mute, gag and silence: a block still running when the player connects
@@ -602,15 +612,15 @@
 		"en"	"{green}%s{default} permanently muted {green}%s{default}. Reason: %s\n"
 		"chi"	"{green}%s{default} 永久禁用了 {green}%s{default} 的语音。原因: %s\n"
 	}
-	"%s session-muted %s.\n"
+	"%s session-muted %s. Reason: %s\n"
 	{
-		"en"	"{green}%s{default} session-muted {green}%s{default}.\n"
-		"chi"	"{green}%s{default} 禁用了 {green}%s{default} 的本局游戏语音。\n"
+		"en"	"{green}%s{default} session-muted {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 禁用了 {green}%s{default} 的本局游戏语音。原因: %s\n"
 	}
-	"%s session-silenced %s.\n"
+	"%s session-silenced %s. Reason: %s\n"
 	{
-		"en"	"{green}%s{default} session-silenced {green}%s{default}.\n"
-		"chi"	"{green}%s{default} 在本次会话中双重禁言了 {green}%s{default}。\n"
+		"en"	"{green}%s{default} session-silenced {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 在本次会话中双重禁言了 {green}%s{default}。原因: %s\n"
 	}
 	"%s unmuted %s.\n"
 	{
@@ -627,10 +637,10 @@
 		"en"	"{green}%s{default} permanently gagged {green}%s{default}. Reason: %s\n"
 		"chi"	"{green}%s{default} 永久禁言了 {green}%s{default} 。原因: %s\n"
 	}
-	"%s session-gagged %s.\n"
+	"%s session-gagged %s. Reason: %s\n"
 	{
-		"en"	"{green}%s{default} session-gagged {green}%s{default}.\n"
-		"chi"	"{green}%s{default} 禁言了 {green}%s{default} 。\n"
+		"en"	"{green}%s{default} session-gagged {green}%s{default}. Reason: %s\n"
+		"chi"	"{green}%s{default} 在本局游戏中禁言了 {green}%s{default}。原因: %s\n"
 	}
 	"%s ungagged %s.\n"
 	{
@@ -640,17 +650,17 @@
 	"%s silenced %s for %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} silenced {green}%s{default} for {green}%s{default}. Reason: %s\n"
-		"chi"	"{green}%s{default} 禁用了 {green}%s{default} 的语音 {green}%s{default}。原因: %s\n"
+		"chi"	"{green}%s{default} 双重禁言了 {green}%s{default} ({green}%s{default})。原因: %s\n"
 	}
 	"%s permanently silenced %s. Reason: %s\n"
 	{
 		"en"	"{green}%s{default} permanently silenced {green}%s{default}. Reason: %s\n"
-		"chi"	"{green}%s{default} 永久禁用了 {green}%s{default} 的语音。原因: %s\n"
+		"chi"	"{green}%s{default} 永久双重禁言了 {green}%s{default}。原因: %s\n"
 	}
 	"%s unsilenced %s.\n"
 	{
 		"en"	"{green}%s{default} unsilenced {green}%s{default}.\n"
-		"chi"	"{green}%s{default} 解除了 {green}%s{default} 的语音禁用。\n"
+		"chi"	"{green}%s{default} 解除了 {green}%s{default} 的双重禁言。\n"
 	}
 
 	// Chat flood protection
@@ -661,10 +671,10 @@
 	}
 
 	// History: !listbans and !listcomms
-	"Usage: !listbans <target|steamid>\n"
+	"Usage: !listbans <target|steamid|ip>\n"
 	{
-		"en"	"Usage: !listbans <target|steamid>\n"
-		"chi"	"用法: !listbans <目标|SteamID>\n"
+		"en"	"Usage: !listbans <target|steamid|ip>\n"
+		"chi"	"用法: !listbans <目标|SteamID|IP>\n"
 	}
 	"Ban history for %s (last 10):\n"
 	{
@@ -766,10 +776,10 @@
 		"en"	"  Muted: No\n"
 		"chi"	"  语音禁言：否\n"
 	}
-	"  Muted: Session only\n"
+	"  Muted: Session only. Reason: %s\n"
 	{
-		"en"	"  Muted: Session only\n"
-		"chi"	"  语音禁言：仅本局游戏\n"
+		"en"	"  Muted: Session only. Reason: %s\n"
+		"chi"	"  语音禁言：仅本局游戏。原因: %s\n"
 	}
 	"  Muted: %s remaining. Reason: %s\n"
 	{
@@ -786,10 +796,10 @@
 		"en"	"  Gagged: No\n"
 		"chi"	"  文字禁言：否\n"
 	}
-	"  Gagged: Session only\n"
+	"  Gagged: Session only. Reason: %s\n"
 	{
-		"en"	"  Gagged: Session only\n"
-		"chi"	"  文字禁言：仅本局\n"
+		"en"	"  Gagged: Session only. Reason: %s\n"
+		"chi"	"  文字禁言：仅本局。原因: %s\n"
 	}
 	"  Gagged: %s remaining. Reason: %s\n"
 	{

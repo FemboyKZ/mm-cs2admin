@@ -10,7 +10,7 @@
 #include "src/menu/bridge.h"
 #include "src/player/manager.h"
 #include "src/tags/manager.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 using namespace cmdutil;
 
@@ -102,7 +102,7 @@ void RegisterSelfCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
-								 if (!g_AdminMenus.Available())
+								 if (!g_CS2AMenus.Available())
 								 {
 									 CS2A_ReplyToCommandT(slot, "Your tags:\n");
 									 for (const TagDef *tag : eligible)
@@ -131,23 +131,23 @@ void RegisterSelfCommands(CS2ACommandSystem &commands)
 								 none.subtext = shown ? "" : CS2A_Translate(slot, "current");
 								 items.push_back(none);
 
-								 g_AdminMenus.ShowMenu(slot, CS2A_Translate(slot, "Choose your tag").c_str(), items,
-													   [](int s, int, const std::string &info)
-													   {
-														   if (!g_CS2ATagManager.SelectTag(s, info.c_str()))
-														   {
-															   CS2A_ReplyToCommandT(s, "That tag is no longer available to you.\n");
-															   return;
-														   }
-														   if (info.empty())
-														   {
-															   CS2A_ReplyToCommandT(s, "Your tag is now hidden.\n");
-														   }
-														   else
-														   {
-															   CS2A_ReplyToCommandT(s, "Your tag is now \"%s\".\n", info.c_str());
-														   }
-													   });
+								 g_CS2AMenus.ShowMenu(slot, CS2A_Translate(slot, "Choose your tag").c_str(), items,
+													  [](int s, int, const std::string &info)
+													  {
+														  if (!g_CS2ATagManager.SelectTag(s, info.c_str()))
+														  {
+															  CS2A_ReplyToCommandT(s, "That tag is no longer available to you.\n");
+															  return;
+														  }
+														  if (info.empty())
+														  {
+															  CS2A_ReplyToCommandT(s, "Your tag is now hidden.\n");
+														  }
+														  else
+														  {
+															  CS2A_ReplyToCommandT(s, "Your tag is now \"%s\".\n", info.c_str());
+														  }
+													  });
 							 });
 
 	// !adminpass <password> - Unlock admin rights held behind a password
@@ -156,9 +156,9 @@ void RegisterSelfCommands(CS2ACommandSystem &commands)
 		"adminpass", "cs2admin", CS2ADMIN_FLAG_NONE, {{{"password"}}, "password", true}, "Usage: !adminpass <password>\n",
 		[](int slot, const mmu::Args &args)
 		{
-			if (!g_CS2APlayerManager.Get(slot))
+			if (slot < 0)
 			{
-				g_CS2ACommandSystem.ReplyUsage(slot, "adminpass");
+				CS2A_ReplyToCommandT(slot, "This command cannot be used from the server console.\n");
 				return;
 			}
 

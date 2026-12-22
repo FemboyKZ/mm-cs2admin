@@ -25,16 +25,14 @@ namespace
 	const char *const kCs2kzProbeConVar = "kz_profile_rating_badge_enabled";
 	const char *const kCs2kzClantagConVar = "kz_profile_clantag_enabled";
 
+	ICS2KZ *FindCs2kz()
+	{
+		return static_cast<ICS2KZ *>(g_SMAPI->MetaFactory(CS2KZ_INTERFACE, nullptr, nullptr));
+	}
+
 	bool Cs2kzLoaded()
 	{
 		return g_pICvar && g_pICvar->FindConVar(kCs2kzProbeConVar).IsValidRef();
-	}
-
-	bool PluginFileHas(PluginId id, const char *name)
-	{
-		auto *plugins = static_cast<SourceMM::ISmmPluginManager *>(g_SMAPI->MetaFactory(MMIFACE_PLMANAGER, nullptr, nullptr));
-		const char *file = nullptr;
-		return plugins && plugins->Query(id, &file, nullptr, nullptr) && file && strstr(file, name);
 	}
 
 	struct ChatOptionSearch
@@ -109,9 +107,11 @@ void CS2AForeignPlugins::Init()
 void CS2AForeignPlugins::Shutdown()
 {
 	g_pICvar->RemoveGlobalChangeCallback(OnConVarChanged);
+	// For ReleaseClanTags, meta clear unloads cs2kz without OnPluginUnload.
+	m_cs2kz = FindCs2kz();
 }
 
-void CS2AForeignPlugins::Refresh(PluginId unloading)
+void CS2AForeignPlugins::Refresh()
 {
 	const char *previousChat = m_chatOwner;
 	const char *previousClanTag = m_clanTagOwner;
@@ -120,15 +120,9 @@ void CS2AForeignPlugins::Refresh(PluginId unloading)
 	m_chatOwner = nullptr;
 	m_clanTagOwner = nullptr;
 
-	int ret = META_IFACE_FAILED;
-	PluginId id = 0;
-	void *iface = g_SMAPI->MetaFactory(CS2KZ_INTERFACE, &ret, &id);
-	bool usable = iface && ret == META_IFACE_OK && (unloading == 0 || id != unloading);
-	m_cs2kz = usable ? static_cast<ICS2KZ *>(iface) : nullptr;
+	m_cs2kz = FindCs2kz();
 
-	// cs2kz's convars are still registered while it unloads.
-	const bool cs2kzUnloading = unloading != 0 && (id == unloading || PluginFileHas(unloading, "cs2kz"));
-	if (!cs2kzUnloading && Cs2kzLoaded())
+	if (Cs2kzLoaded())
 	{
 		if (Cs2kzOverridesChat())
 		{

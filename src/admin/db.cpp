@@ -54,6 +54,18 @@ std::string CS2AAdminManager::OverrideKeyForType(const char *type, const char *n
 	return "";
 }
 
+void CS2AAdminManager::LoadServerListed(uint32_t generation, std::function<void()> onComplete)
+{
+	if (!g_CS2ADatabase.IsMySQL() || g_CS2AConfig.general.serverId != -1)
+	{
+		onComplete();
+		return;
+	}
+	RunLoadQuery(
+		generation, ("SELECT " + CS2A_ServerIdSql()).c_str(), "this server's id", [this](ISQLQuery *result)
+		{ mmu::sql::ForEachRow(result, [this](ISQLResult *rs) { m_loadingServerListed = rs->GetInt(0) != 0; }); }, std::move(onComplete));
+}
+
 void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onComplete)
 {
 	std::string prefix = g_CS2AConfig.database.prefix;
@@ -68,7 +80,6 @@ void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onC
 								 [&](ISQLResult *rs)
 								 {
 									 AdminGroup group;
-									 group.id = rs->GetInt(0);
 									 const char *name = rs->GetString(1);
 									 const char *flags = rs->GetString(2);
 									 group.name = name ? name : "";
@@ -81,9 +92,8 @@ void CS2AAdminManager::LoadGroups(uint32_t generation, std::function<void()> onC
 										 if (!inserted)
 										 {
 											 MergeInto(it->second, group);
-											 it->second.id = group.id;
 										 }
-										 m_loadingGroupIdToName[group.id] = group.name;
+										 m_loadingGroupIdToName[rs->GetInt(0)] = group.name;
 										 count++;
 									 }
 								 });
@@ -191,9 +201,7 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 	if (g_CS2ADatabase.IsSQLite())
 	{
 		// Standalone SQLite mode: load ALL admins directly
-		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
-							"FROM %s_admins AS a",
-							prefix.c_str());
+		query = str::Format("SELECT a.authid, a.srv_flags, a.srv_group, a.immunity, a.srv_password FROM %s_admins AS a", prefix.c_str());
 	}
 	else
 	{
@@ -211,13 +219,13 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 		}
 		const std::string sid = CS2A_ServerIdSql();
 
-		query = str::Format("SELECT a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password "
+		query = str::Format("SELECT a.authid, a.srv_flags, a.srv_group, a.immunity, a.srv_password "
 							"FROM %s_admins_servers_groups AS asg "
 							"LEFT JOIN %s_admins AS a ON a.aid = asg.admin_id "
 							"WHERE (server_id = %s "
 							"OR srv_group_id IN (SELECT group_id FROM %s_servers_groups WHERE server_id = %s)) "
 							"%s"
-							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.user, a.immunity, a.srv_password",
+							"GROUP BY a.aid, a.authid, a.srv_flags, a.srv_group, a.immunity, a.srv_password",
 							prefix.c_str(), prefix.c_str(), sid.c_str(), prefix.c_str(), sid.c_str(),
 							g_CS2AConfig.general.requireSiteLogin ? "AND a.lastvisit IS NOT NULL AND a.lastvisit != '' " : "");
 	}
@@ -230,29 +238,23 @@ void CS2AAdminManager::LoadAdminsFromDB(uint32_t generation, std::function<void(
 								 [&](ISQLResult *rs)
 								 {
 									 AdminEntry entry;
-									 entry.adminId = rs->GetInt(0);
-
-									 const char *authid = rs->GetString(1);
+									 const char *authid = rs->GetString(0);
 									 if (!authid || !*authid)
 									 {
 										 return;
 									 }
 
 									 entry.identity = NormalizeAuthId(authid);
-									 entry.steamid64 = ParseSteamID64(entry.identity);
 
-									 const char *flags = rs->GetString(2);
+									 const char *flags = rs->GetString(1);
 									 entry.flags = FlagsFromString(flags);
 
-									 const char *group = rs->GetString(3);
+									 const char *group = rs->GetString(2);
 									 AddGroup(entry.groups, group ? group : "");
 
-									 const char *name = rs->GetString(4);
-									 entry.name = name ? name : "";
+									 entry.immunity = rs->GetInt(3);
 
-									 entry.immunity = rs->GetInt(5);
-
-									 const char *password = rs->GetString(6);
+									 const char *password = rs->GetString(4);
 									 entry.password = password ? password : "";
 
 									 if (!entry.identity.empty())
@@ -285,8 +287,12 @@ void CS2AAdminManager::LoadDatabaseAdmins(uint32_t generation, std::function<voi
 		else
 		{
 			m_haveDbData = true;
+			if (!m_loadingServerListed)
+			{
+				MMU_LOG_WARN("This server is not in the panel's server list, so it has no database admins. The admin backup is left as it is.\n");
+			}
 			// Before the commit merges the flat files in, the backup is DB data only.
-			if (g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsConnected())
+			else if (g_CS2AConfig.general.backupConfigs && g_CS2ADatabase.IsConnected())
 			{
 				SaveBackup();
 			}
@@ -302,5 +308,6 @@ void CS2AAdminManager::LoadDatabaseAdmins(uint32_t generation, std::function<voi
 	auto loadAdmins = [this, generation, finish]() { LoadAdminsFromDB(generation, finish); };
 	auto loadGlobalOverrides = [this, generation, loadAdmins]() { LoadGlobalOverrides(generation, loadAdmins); };
 	auto loadGroupOverrides = [this, generation, loadGlobalOverrides]() { LoadGroupOverrides(generation, loadGlobalOverrides); };
-	LoadGroups(generation, loadGroupOverrides);
+	auto loadGroups = [this, generation, loadGroupOverrides]() { LoadGroups(generation, loadGroupOverrides); };
+	LoadServerListed(generation, loadGroups);
 }

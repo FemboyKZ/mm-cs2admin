@@ -1,5 +1,5 @@
-#ifndef _INCLUDE_CS2A_DISCORD_H_
-#define _INCLUDE_CS2A_DISCORD_H_
+#ifndef _INCLUDE_CS2A_DISCORD_NOTIFY_H_
+#define _INCLUDE_CS2A_DISCORD_NOTIFY_H_
 
 #include <cstdint>
 #include <string>
@@ -17,6 +17,7 @@ public:
 	static constexpr int kColorRestrict = 0xE67E22;
 	static constexpr int kColorLift = 0x2ECC71;
 	static constexpr int kColorInfo = 0x3498DB;
+	static constexpr int kColorReport = 0xF39C12;
 
 	// Who a notice is about and who did it.
 	// Read before the action runs, since a ban's kick resets the target's PlayerInfo, and the admin's too when they ban themselves.
@@ -42,9 +43,8 @@ public:
 	void NotifyReport(const char *reporterName, const char *targetName, const char *reason, uint64_t reporterSteamid64 = 0,
 					  uint64_t targetSteamid64 = 0);
 
-	bool IsEnabled() const;
-
 private:
+	bool IsEnabled() const;
 	void NotifyAdminAction(const char *adminName, const char *action, const char *targetName, const char *reason, int durationMinutes,
 						   uint64_t adminSteamid64, uint64_t targetSteamid64, const char *output, int color);
 	void SendEmbedMessage(const char *title, const char *description, int color, const char *footer);
@@ -52,4 +52,4 @@ private:
 
 extern CS2ADiscord g_CS2ADiscord;
 
-#endif // _INCLUDE_CS2A_DISCORD_H_
+#endif // _INCLUDE_CS2A_DISCORD_NOTIFY_H_

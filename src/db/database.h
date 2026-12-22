@@ -44,6 +44,12 @@ public:
 		return m_conn.IsInitialized();
 	}
 
+	// Init has succeeded once, so a write can at least be queued. Stays true while sql_mm is unloaded.
+	bool AcceptsWrites() const
+	{
+		return m_acceptsWrites;
+	}
+
 	bool IsSQLite() const
 	{
 		return m_conn.IsSQLite();
@@ -74,6 +80,7 @@ public:
 
 private:
 	mmu::sql::Connection m_conn;
+	bool m_acceptsWrites = false;
 };
 
 extern CS2ADatabase g_CS2ADatabase;

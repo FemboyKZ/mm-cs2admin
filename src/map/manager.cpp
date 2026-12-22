@@ -8,7 +8,7 @@
 #include "src/config/config.h"
 #include "src/forwards/forwards.h"
 #include "src/lang/translations.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 #include <algorithm>
 #include <cctype>
@@ -27,7 +27,7 @@ static std::string AmbiguousMaps(int slot, const std::string &input, const std::
 	std::string error = CS2A_Format(slot, "Multiple maps match '%s':", input.c_str());
 	for (size_t i = 0; i < names.size() && i < 5; i++)
 	{
-		error += " " + names[i];
+		error += (i > 0 ? ", " : " ") + names[i];
 	}
 	if (names.size() > 5)
 	{
@@ -90,7 +90,9 @@ void CS2AMapManager::ScanLocalMaps()
 			continue;
 		}
 
-		std::string name = p.stem().string();
+		// Not string(), which throws on Windows for a name outside the ANSI code page, and nothing here catches.
+		const std::u8string utf8 = p.stem().u8string();
+		const std::string name(utf8.begin(), utf8.end());
 
 		// Skip non-playable vpks
 		if (name.find("_vanity") != std::string::npos || name.find("workshop_preview") != std::string::npos || name == "graphics_settings"
@@ -247,7 +249,7 @@ bool CS2AMapManager::FindMap(int slot, const std::string &input, MapEntry &out, 
 		std::vector<std::string> names;
 		for (const MapEntry &entry : matches)
 		{
-			names.push_back(entry.mapName);
+			names.push_back(entry.Label());
 		}
 		error = AmbiguousMaps(slot, input, names);
 		if (outMatches)
@@ -408,13 +410,9 @@ void CS2AMapManager::CancelRtvVote()
 	}
 }
 
-void CS2AMapManager::RefreshRtv(PluginId unloading)
+void CS2AMapManager::RefreshRtv()
 {
-	int ret = META_IFACE_FAILED;
-	PluginId id = 0;
-	void *iface = g_SMAPI->MetaFactory(CS2RTV_FORWARDS_INTERFACE, &ret, &id);
-	bool usable = iface && ret == META_IFACE_OK && (unloading == 0 || id != unloading);
-	ICS2RTVForwards *forwards = usable ? static_cast<ICS2RTVForwards *>(iface) : nullptr;
+	auto *forwards = static_cast<ICS2RTVForwards *>(g_SMAPI->MetaFactory(CS2RTV_FORWARDS_INTERFACE, nullptr, nullptr));
 	if (forwards == m_rtvForwards)
 	{
 		return;
@@ -440,6 +438,8 @@ void CS2AMapManager::RefreshRtv(PluginId unloading)
 
 void CS2AMapManager::ShutdownRtv()
 {
+	// meta clear unloads rtv without OnPluginUnload.
+	RefreshRtv();
 	if (m_rtvForwards)
 	{
 		m_rtvForwards->UnregisterOnMapVoteStart(m_rtvVoteStartHandle);

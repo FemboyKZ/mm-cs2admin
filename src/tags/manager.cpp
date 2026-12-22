@@ -2,13 +2,13 @@
 
 #include "sdk/entity/ccsplayercontroller.h"
 #include "utils/command_args.h"
-#include "utils/kv_parser.h"
 #include "utils/log.h"
 #include "utils/str.h"
 
 #include "src/admin/manager.h"
 #include "src/compat/foreign_plugins.h"
 #include "src/config/config.h"
+#include "src/config/kv_tree.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
 #include "src/player/manager.h"
@@ -20,7 +20,6 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
-#include <fstream>
 #include <string>
 
 CS2ATagManager g_CS2ATagManager;
@@ -52,39 +51,23 @@ namespace
 		std::string boardTag;
 	};
 
-	struct TagLoadCtx
-	{
-		std::string rootSection;
-		std::vector<RawTag> raw;
-	};
-
 	// Any case, like !tag.
-	RawTag &FindOrCreate(TagLoadCtx &ctx, const std::string &id)
+	RawTag &FindOrCreate(std::vector<RawTag> &tags, const std::string &id)
 	{
-		for (RawTag &t : ctx.raw)
+		for (RawTag &t : tags)
 		{
 			if (str::ToLower(t.id) == str::ToLower(id))
 			{
 				return t;
 			}
 		}
-		ctx.raw.push_back(RawTag {});
-		ctx.raw.back().id = id;
-		return ctx.raw.back();
+		tags.push_back(RawTag {});
+		tags.back().id = id;
+		return tags.back();
 	}
 
-	void TagHandler(const std::string &section, const std::string &key, const std::string &value, void *userdata)
+	void SetTagKey(RawTag &tag, const std::string &key, const std::string &value)
 	{
-		TagLoadCtx *ctx = static_cast<TagLoadCtx *>(userdata);
-
-		// Keys sitting directly under the root aren't part of any tag.
-		if (section == ctx->rootSection)
-		{
-			MMU_LOG_WARN("tags.cfg: ignoring '%s' outside of a tag section.\n", key.c_str());
-			return;
-		}
-
-		RawTag &tag = FindOrCreate(*ctx, section);
 		std::string k = str::ToLower(key);
 
 		if (k == "match")
@@ -117,7 +100,7 @@ namespace
 		}
 		else
 		{
-			MMU_LOG_WARN("tags.cfg: unknown key '%s' in tag '%s'.\n", key.c_str(), section.c_str());
+			MMU_LOG_WARN("tags.cfg: unknown key '%s' in tag '%s'.\n", key.c_str(), tag.id.c_str());
 		}
 	}
 
@@ -227,8 +210,8 @@ void CS2ATagManager::LoadTags()
 
 	const std::string path = CS2A_GamePath("cfg/cs2admin/tags.cfg");
 
-	std::ifstream file(path);
-	if (!file.is_open())
+	std::vector<KvNode> entries;
+	if (!CS2A_LoadKvEntries(path, entries))
 	{
 		// Only worth complaining about when the server actually asked for tags.
 		if (g_CS2AConfig.tags.chatTags || g_CS2AConfig.tags.leaderboardTags)
@@ -238,24 +221,22 @@ void CS2ATagManager::LoadTags()
 		return;
 	}
 
-	kv::Token root = kv::NextToken(file);
-	if (root.kind != kv::TokenType::String)
+	std::vector<RawTag> rawTags;
+	for (const KvNode &node : entries)
 	{
-		MMU_LOG_ERROR("tags.cfg: expected a root section name.\n");
-		return;
-	}
-	kv::Token brace = kv::NextToken(file);
-	if (brace.kind != kv::TokenType::OpenBrace)
-	{
-		MMU_LOG_ERROR("tags.cfg: expected '{' after '%s'.\n", root.value.c_str());
-		return;
+		if (!node.section)
+		{
+			MMU_LOG_WARN("tags.cfg: ignoring '%s' outside of a tag section.\n", node.key.c_str());
+			continue;
+		}
+		RawTag &tag = FindOrCreate(rawTags, node.key);
+		for (const KvNode &kvp : node.children)
+		{
+			SetTagKey(tag, kvp.key, kvp.value);
+		}
 	}
 
-	TagLoadCtx ctx;
-	ctx.rootSection = root.value;
-	kv::ParseSection(file, root.value, TagHandler, &ctx);
-
-	for (const RawTag &raw : ctx.raw)
+	for (const RawTag &raw : rawTags)
 	{
 		TagDef def;
 		if (FinalizeTag(raw, def))
@@ -479,12 +460,12 @@ void CS2ATagManager::ApplyClanTag(int slot)
 		}
 		snprintf(m_clanTag[slot], sizeof(m_clanTag[slot]), "%s", text);
 		cs2kz->SetClanTagOverride(slot, text);
-		// cs2kz points m_szClan at its override buffer.
+		// Older cs2kz builds empty their override buffer without telling clients. Not SetClan(""), see m_originalClan.
 		if (!*text)
 		{
 			if (CCSPlayerController *controller = CCSPlayerController::FromSlot(slot))
 			{
-				controller->SetClan("");
+				controller->Setm_szClan(CUtlSymbolLarge());
 			}
 		}
 		return;

@@ -2,7 +2,6 @@
 
 #include "utils/chat_colors.h"
 #include "sdk/entity/ccsplayercontroller.h"
-#include "utils/log.h"
 #include "game/print.h"
 
 #include "src/compat/foreign_plugins.h"
@@ -10,7 +9,7 @@
 #include "src/player/manager.h"
 #include "src/lang/translations.h"
 #include "src/tags/manager.h"
-#include "src/utils/print.h"
+#include "src/chat/print.h"
 
 #include <networksystem/inetworkmessages.h>
 #include <networksystem/inetworkserializer.h>

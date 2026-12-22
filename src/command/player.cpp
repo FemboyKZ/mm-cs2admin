@@ -11,8 +11,8 @@
 #include "src/db/sourcebans.h"
 #include "src/player/manager.h"
 #include "src/report/report.h"
-#include "src/utils/discord_notify.h"
-#include "src/utils/print.h"
+#include "src/discord/notify.h"
+#include "src/chat/print.h"
 
 #include <tier0/icvar.h>
 
@@ -360,7 +360,8 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 
 			// Menu presets are exempt, most are shorter.
 			const auto characters = std::count_if(reason.begin(), reason.end(), [](unsigned char c) { return (c & 0xC0) != 0x80; });
-			if (!IsReasonPreset(reason) && characters < g_CS2AConfig.report.minLength)
+			const std::vector<std::string> &presets = g_CS2AConfig.menu.reasons;
+			if (std::find(presets.begin(), presets.end(), reason) == presets.end() && characters < g_CS2AConfig.report.minLength)
 			{
 				CS2A_ReplyToCommandT(slot, "Report reason must be at least %d characters.\n", g_CS2AConfig.report.minLength);
 				return;

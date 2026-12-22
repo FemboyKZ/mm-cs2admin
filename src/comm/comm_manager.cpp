@@ -11,6 +11,7 @@
 #include "src/queue/offline_queue.h"
 #include "src/lang/translations.h"
 #include "src/utils/duration.h"
+#include "src/utils/history.h"
 #include "src/utils/print_utils.h"
 #include "src/utils/discord_notify.h"
 
@@ -257,7 +258,16 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 				return;
 			}
 
-			long long newest[2] = {};
+			struct Stored
+			{
+				int remaining = 0;
+				std::string reason;
+				int issuerImmunity = 0;
+				uint64_t issuerSteamid64 = 0;
+				long long bid = 0; // 0 for none
+			};
+
+			Stored stored[2];
 			mmu::sql::ForEachRow(result,
 								 [&](ISQLResult *rs)
 								 {
@@ -289,9 +299,8 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 									 {
 										 return;
 									 }
-									 ApplyStoredBlock(slot, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
-									 newest[type - 1] = std::max<long long>(newest[type - 1], rs->GetInt64(9));
-									 Block(*player, type).bid = newest[type - 1];
+									 stored[type - 1] = {length == 0 ? 0 : remaining, reason ? reason : "", issuerImmunity, issuerSteamid64,
+														 std::max<long long>(stored[type - 1].bid, rs->GetInt64(9))};
 								 });
 
 			// A block lifted elsewhere (web panel, another server) has no row any more.
@@ -300,7 +309,13 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing
 			for (int type : {COMM_MUTE, COMM_GAG})
 			{
 				CommBlock &block = Block(*player, type);
-				if (newest[type - 1] || !liftMissing || !block.active || block.session || HasPendingComm(steamid64, type))
+				if (const Stored &row = stored[type - 1]; row.bid)
+				{
+					ApplyStoredBlock(slot, type, row.remaining, row.reason.c_str(), row.issuerImmunity, row.issuerSteamid64);
+					block.bid = row.bid;
+					continue;
+				}
+				if (!liftMissing || !block.active || block.session || HasPendingComm(steamid64, type))
 				{
 					continue;
 				}
@@ -357,9 +372,10 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 	RecordIssuer(adminSlot, issuer);
 	pending.issuerImmunity = issuer.issuerImmunity;
 	pending.issuerSteamid64 = issuer.issuerSteamid64;
+	std::erase_if(m_issuers, [now](const auto &entry) { return entry.second.ends != 0 && entry.second.ends <= now; });
 	if (adminSlot >= 0)
 	{
-		m_issuers[IssuerKey(pending.authSuffix, type) + std::to_string(now)] = {issuer.issuerImmunity, issuer.issuerSteamid64};
+		m_issuers[IssuerKey(pending.authSuffix, type) + std::to_string(now)] = {issuer.issuerImmunity, issuer.issuerSteamid64, pending.ends};
 	}
 
 	const std::string note = "comm\t" + pending.authSuffix + "\t" + std::to_string(type) + "\t" + std::to_string(pending.ends) + "\t"

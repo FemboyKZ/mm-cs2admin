@@ -65,8 +65,8 @@ struct DiscordCfg
 
 struct ChatFloodCfg
 {
-	float cooldown = 0.75f; // Minimum seconds between messages
-	int maxMessages = 5;    // Messages in window before action
+	float cooldown = 0.75f; // Messages closer together are rapid
+	int maxMessages = 5;    // Rapid messages in a row until one is blocked
 	int gagMinutes = 0;     // Auto-gag length (0 = block only)
 };
 

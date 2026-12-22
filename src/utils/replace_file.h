@@ -24,6 +24,8 @@ inline void CS2A_ReplaceFile(const std::string &path, const std::function<void(s
 		{
 			write(file);
 		}
+		// A full disk may only show at the flush.
+		file.close();
 		if (!file)
 		{
 			MMU_LOG_WARN("Could not write %s\n", tmpPath.c_str());

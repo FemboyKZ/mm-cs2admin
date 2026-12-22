@@ -6,6 +6,8 @@
 #include "src/utils/duration.h"
 #include "src/utils/print_utils.h"
 
+#include <tier0/icvar.h>
+
 #include <algorithm>
 
 namespace cmdutil
@@ -14,9 +16,25 @@ namespace cmdutil
 	{
 		if (!g_CS2AAdminManager.CanTargetSlot(callerSlot, targetSlot))
 		{
-			CS2A_ReplyToCommandT(callerSlot, "Cannot target this player (higher immunity).\n");
+			ReplyImmune(callerSlot);
 			return false;
 		}
+		return true;
+	}
+
+	void ReplyImmune(int callerSlot)
+	{
+		CS2A_ReplyToCommandT(callerSlot, "Cannot target this player (higher immunity).\n");
+	}
+
+	bool RefuseCheat(int slot, const char *name, bool isCheat)
+	{
+		ConVarRefAbstract cheats("sv_cheats");
+		if (!isCheat || (cheats.IsConVarDataValid() && cheats.GetBool()))
+		{
+			return false;
+		}
+		CS2A_ReplyToCommandT(slot, "%s is cheat-protected and sv_cheats is off.\n", name);
 		return true;
 	}
 

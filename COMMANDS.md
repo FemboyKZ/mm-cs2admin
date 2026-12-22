@@ -24,13 +24,13 @@
 | `!reloadadmins` | `!reloadadmins`                            | `d` (Ban)       | Rebuild the admin cache from the flat files and database.                                     |
 | `!execcfg`      | `!execcfg [file]`                          | `i` (Config)    | Execute a config under `cfg/`, or pick one listed in `cfg/cs2admin/adminmenu_cfgs.txt`.       |
 | `!listdc`       | `!listdc`                                  | `d` (Ban)       | Show recently disconnected players (name, SteamID, IP, time ago).                             |
-| `!give`         | `!give <target> weapon=<weapon>`           | `n` (Cheats)    | Give a weapon to player(s). Auto-prepends `weapon_` if missing. Supports multi-target.        |
+| `!give`         | `!give <target> weapon=<weapon>`           | `n` (Cheats)    | Give a weapon to player(s), `weapon_`/`item_` optional. Supports multi-target.                |
 | `!strip`        | `!strip <target>`                          | `n` (Cheats)    | Strip all weapons from player(s). Supports multi-target selectors.                            |
 | `!rcon`         | `!rcon <command>`                          | `m` (RCON)      | Execute a server console command. Never shown in chat.                                        |
 | `!map`          | `!map <mapname\|workshopid\|url>`          | `g` (Changemap) | Change the current map. Supports partial name match from maplist, workshop IDs or links.      |
 | `!maps`         | `!maps [page]`                             | `g` (Changemap) | List available maps from the maplist (paginated).                                             |
 | `!pm`           | `!pm <target> message=<text>`              | `j` (Chat)      | Private message a player. Echoes to all online admins, never shown in chat.                   |
-| `!entfire`      | `!entfire <entity> input=<input> [value=]` | `n` (Cheats)    | Fire an input on a map entity via `ent_fire`.                                                 |
+| `!entfire`      | `!entfire <entity> input=<input> [value=]` | `n` (Cheats)    | Fire an input on a map entity via `ent_fire`. Needs `sv_cheats 1`.                            |
 | `!report`       | `!report <target> reason=<text>`           | open            | Report a player to online admins. Subject to cooldown.                                        |
 | `!adminpass`    | `!adminpass [password]`                    | open            | Unlock admin rights behind a `password`. No argument: asks for it in chat. Never shown.       |
 | `!adminhelp`    | `!adminhelp [page]`                        | open            | List the commands you can use (paginated).                                                    |
@@ -44,7 +44,7 @@ Every chat command is also a console command as `mm_<name>`.
 Arguments are `key=value` pairs in any order.
 The one argument shown without `key=` goes first and needs no key,
 so `!ban jvn time=1d reason=wall hack` is `!ban player=jvn time=1d reason=wall hack`.
-A value runs until the next `key=`, and `key="value"` or `"key=value"` quote one that holds a `key=` of its own. `!rcon` is the exception, it sends the rest of the line to the console exactly as typed.
+A value runs until the next `key=`, and `key="value"` or `"key=value"` quote one that holds a `key=` of its own. `!rcon` and `!adminpass` take the rest of the line as typed.
 
 Permission check order. Root (`z`) always passes.
 

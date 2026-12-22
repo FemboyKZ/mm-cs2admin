@@ -181,6 +181,11 @@ void RegisterCommCommands(CS2ACommandSystem &commands)
 										 return;
 									 }
 								 }
+								 else if (slot < 0)
+								 {
+									 g_CS2ACommandSystem.ReplyUsage(slot, "comms");
+									 return;
+								 }
 
 								 // Someone else's status takes !listcomms access, as in SourceComms.
 								 if (target != slot && !g_CS2ACommandSystem.CanRun(slot, "listcomms"))

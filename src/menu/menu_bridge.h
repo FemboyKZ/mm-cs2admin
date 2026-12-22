@@ -7,7 +7,6 @@
 #include "interfaces/cs2menus/menus_client.h"
 #include "src/common.h"
 
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>

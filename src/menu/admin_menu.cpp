@@ -5,6 +5,7 @@
 #include "utils/str.h"
 #include "src/chat/chat_prompt.h"
 #include "src/command/command_system.h"
+#include "src/command/target.h"
 #include "src/command/weapons.h"
 #include "src/comm/comm_manager.h"
 #include "src/config/config.h"
@@ -679,10 +680,8 @@ namespace menuflow
 	static std::vector<AdminMenuItem> LoadMenuConfigs()
 	{
 		std::vector<AdminMenuItem> items;
-		char path[512];
-		snprintf(path, sizeof(path), "%s/cfg/cs2admin/adminmenu_cfgs.txt", g_SMAPI->GetBaseDir());
 		kv::LoadFile(
-			path,
+			CS2A_GamePath("cfg/cs2admin/adminmenu_cfgs.txt"),
 			[](const std::string &, const std::string &key, const std::string &value, void *userdata)
 			{
 				// Entries include cfg/, exec runs from there.

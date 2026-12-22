@@ -1,11 +1,11 @@
 #include "translations.h"
 
 #include "game/cvarquery.h"
+#include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 
 #include <cstdarg>
-#include <cstdio>
 
 mmu::Translations g_CS2ATranslations;
 
@@ -22,15 +22,9 @@ std::string CS2A_Translate(int slot, const char *phrase)
 
 std::string CS2A_Format(int slot, const char *phrase, ...)
 {
-	const std::string tmpl = CS2A_Translate(slot, phrase);
 	va_list args;
 	va_start(args, phrase);
-	va_list sizing;
-	va_copy(sizing, args);
-	const int length = vsnprintf(nullptr, 0, tmpl.c_str(), sizing);
-	va_end(sizing);
-	std::string out(length > 0 ? length : 0, '\0');
-	vsnprintf(out.data(), out.size() + 1, tmpl.c_str(), args);
+	std::string out = str::FormatV(CS2A_Translate(slot, phrase).c_str(), args);
 	va_end(args);
 	return out;
 }

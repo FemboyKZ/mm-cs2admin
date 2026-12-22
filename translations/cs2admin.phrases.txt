@@ -62,11 +62,6 @@
 		"en"	"{red}No valid alive targets found.\n"
 		"chi"	"{red}未找到存活的有效目标。\n"
 	}
-	"This command cannot be used from console.\n"
-	{
-		"en"	"{red}This command cannot be used from console.\n"
-		"chi"	"{red}无法在控制台中执行此指令。\n"
-	}
 	"This command cannot be used from the server console.\n"
 	{
 		"en"	"{red}This command cannot be used from the server console.\n"
@@ -1107,10 +1102,10 @@
 		"en"	"Executed: {green}%s{default}, check console for output.\n"
 		"chi"	"已执行: {green}%s{default}，请在控制台查看输出。\n"
 	}
-	"%s is a cheat convar and sv_cheats is off.\n"
+	"%s is cheat-protected and sv_cheats is off.\n"
 	{
-		"en"	"{red}%s is a cheat convar and sv_cheats is off.\n"
-		"chi"	"{red}%s 是作弊参数，而 sv_cheats 未开启。\n"
+		"en"	"{red}%s is cheat-protected and sv_cheats is off.\n"
+		"chi"	"{red}%s 受作弊保护，而 sv_cheats 未开启。\n"
 	}
 	"Queued: %s\n"
 	{
@@ -1162,10 +1157,10 @@
 		"en"	"Sent to the server: {green}%s %s%s\n"
 		"chi"	"已发送到服务器: {green}%s %s%s\n"
 	}
-	"Admin cache has been refreshed.\n"
+	"Reloading admins.\n"
 	{
-		"en"	"Admin cache has been refreshed.\n"
-		"chi"	"管理员缓存已刷新。\n"
+		"en"	"Reloading admins.\n"
+		"chi"	"正在重新加载管理员。\n"
 	}
 
 	// Items: !give and !strip

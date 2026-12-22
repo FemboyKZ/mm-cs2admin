@@ -3,7 +3,6 @@
 #include "src/common.h"
 #include "src/utils/replace_file.h"
 
-#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -18,9 +17,7 @@
 
 static std::string BackupPath()
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/addons/cs2admin/admins_backup.txt", g_SMAPI->GetBaseDir());
-	return path;
+	return CS2A_GamePath("addons/cs2admin/admins_backup.txt");
 }
 
 // Tabs and newlines are record syntax.

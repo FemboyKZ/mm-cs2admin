@@ -1,0 +1,8 @@
+#ifndef _INCLUDE_CS2A_ADMIN_API_H_
+#define _INCLUDE_CS2A_ADMIN_API_H_
+
+class ICS2Admin;
+
+ICS2Admin *CS2A_AdminAPI();
+
+#endif // _INCLUDE_CS2A_ADMIN_API_H_

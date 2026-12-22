@@ -17,7 +17,6 @@
 #include <recipientfilter.h>
 #include <usermessages.pb.h>
 
-#include <algorithm>
 #include <string>
 #include <vector>
 

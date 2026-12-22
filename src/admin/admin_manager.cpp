@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <cstring>
-#include <cstdio>
 
 CS2AAdminManager g_CS2AAdminManager;
 
@@ -446,8 +444,8 @@ bool CS2AAdminManager::CanTargetSlot(int callerSlot, int targetSlot) const
 	{
 		return true;
 	}
-	const AdminEntry *target = GetPlayerAdmin(targetSlot);
-	return CanTarget(callerSlot, target ? target->immunity : 0);
+	// Not GetPlayerAdmin, null until an admin gives their password.
+	return CanTarget(callerSlot, mmu::ValidSlot(targetSlot) ? m_playerAdmins[targetSlot].immunity : 0);
 }
 
 bool CS2AAdminManager::CanPlayerUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag) const

@@ -3,6 +3,7 @@
 
 #include "interfaces/cs2admin/ics2admin.h"
 #include "src/command/command_system.h"
+#include "src/command/target.h"
 
 #include <string>
 
@@ -22,6 +23,10 @@ namespace cmdutil
 
 	// True when the action is allowed. Console, self, root and non-admin targets always pass. False after replying.
 	bool CheckImmunity(int callerSlot, int targetSlot);
+	void ReplyImmune(int callerSlot);
+
+	// True after replying. Only the console checks sv_cheats by itself.
+	bool RefuseCheat(int slot, const char *name, bool isCheat);
 
 	// Minutes from a time argument, 0 for permanent. False after replying.
 	bool ParseDurationArg(int slot, const std::string &arg, int &minutes);

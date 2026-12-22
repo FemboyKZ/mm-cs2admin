@@ -10,6 +10,8 @@
 #include "src/utils/discord_notify.h"
 #include "src/utils/print_utils.h"
 
+#include <tier0/icvar.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -124,7 +126,7 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 							 [](int slot, const mmu::Args &args)
 							 {
 								 g_CS2AAdminManager.ReloadAdmins();
-								 CS2A_ReplyToCommandT(slot, "Admin cache has been refreshed.\n");
+								 CS2A_ReplyToCommandT(slot, "Reloading admins.\n");
 								 CS2A_LogAction(slot, "Reloaded admins");
 							 });
 
@@ -154,7 +156,7 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 									 CS2A_ReplyToCommandT(slot, "Invalid config file '%s'.\n", file.c_str());
 									 return;
 								 }
-								 const std::string cfgDir = std::string(g_SMAPI->GetBaseDir()) + "/cfg/";
+								 const std::string cfgDir = CS2A_GamePath("cfg/");
 								 if (!std::ifstream(cfgDir + file).good() && std::ifstream(cfgDir + file + ".cfg").good())
 								 {
 									 file += ".cfg";
@@ -310,6 +312,11 @@ void RegisterServerCommands(CS2ACommandSystem &commands)
 								 if (!args.Has("entity") || !args.Has("input"))
 								 {
 									 g_CS2ACommandSystem.ReplyUsage(slot, "entfire");
+									 return;
+								 }
+								 const ConCommandRef entFire("ent_fire");
+								 if (RefuseCheat(slot, "ent_fire", entFire.IsValidRef() && entFire.IsFlagSet(FCVAR_CHEAT)))
+								 {
 									 return;
 								 }
 								 const std::string &entity = *args.Get("entity");

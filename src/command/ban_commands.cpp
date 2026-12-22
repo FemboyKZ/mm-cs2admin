@@ -60,17 +60,6 @@ static bool IsValidIPv4(const char *ip)
 	return parts == 4;
 }
 
-// Checks against an admin record rather than a live slot, for a target who is not connected.
-static bool CheckImmunityAgainst(int callerSlot, int targetImmunity)
-{
-	if (!g_CS2AAdminManager.CanTarget(callerSlot, targetImmunity))
-	{
-		CS2A_ReplyToCommandT(callerSlot, "Cannot target this player (higher immunity).\n");
-		return false;
-	}
-	return true;
-}
-
 // ParseDurationArg for a ban. False after replying.
 static bool ParseBanTime(int slot, const std::string &arg, int &minutes)
 {
@@ -251,21 +240,24 @@ void RegisterBanCommands(CS2ACommandSystem &commands)
 
 								 // An offline target still has an admin record to respect.
 								 AdminEntry target;
-								 if (g_CS2AAdminManager.LookupAdmin(authid.c_str(), target) && !CheckImmunityAgainst(slot, target.immunity))
+								 if (g_CS2AAdminManager.LookupAdmin(authid.c_str(), target) && !g_CS2AAdminManager.CanTarget(slot, target.immunity))
 								 {
+									 ReplyImmune(slot);
 									 return;
 								 }
 
 								 std::string name;
+								 std::string ip;
 								 for (const DisconnectedPlayer &dc : g_CS2APlayerManager.GetDisconnectedPlayers())
 								 {
 									 if (dc.steamid64 == ParseSteamID64(authid))
 									 {
 										 name = dc.name;
+										 ip = dc.ip;
 									 }
 								 }
 
-								 if (!g_CS2ABanManager.AddBan(authid.c_str(), name.c_str(), time, reason.c_str(), slot))
+								 if (!g_CS2ABanManager.AddBan(authid.c_str(), name.c_str(), ip.c_str(), time, reason.c_str(), slot))
 								 {
 									 CS2A_ReplyToCommandT(slot, "Could not add the ban.\n");
 									 return;

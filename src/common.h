@@ -26,6 +26,11 @@ extern CGameEntitySystem *g_pEntitySystem;
 // CGlobalVars accessor, only valid during active game
 #include "game/print.h"
 
+inline std::string CS2A_GamePath(const std::string &relative)
+{
+	return std::string(g_SMAPI->GetBaseDir()) + "/" + relative;
+}
+
 // Shorten to at most maxBytes without cutting a UTF-8 sequence in half,
 // which would leave invalid text in a JSON body or a strict-mode SQL column.
 inline void CS2A_TruncateUtf8(std::string &s, size_t maxBytes)

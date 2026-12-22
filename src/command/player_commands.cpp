@@ -22,7 +22,7 @@ using namespace cmdutil;
 using namespace menuflow;
 
 // Runs `apply` on each connected target the caller may act on, for the commands that take @all, @t and the like.
-// Returns how many `apply` accepted, or -1 after replying to a pattern that matched nobody.
+// Returns how many `apply` accepted, or -1 after replying.
 template<typename Fn>
 static int ForEachTarget(int slot, const std::string &pattern, TargetResult &targets, Fn apply)
 {
@@ -48,9 +48,9 @@ static int ForEachTarget(int slot, const std::string &pattern, TargetResult &tar
 	}
 	if (immune)
 	{
-		CS2A_ReplyToCommandT(slot, "Cannot target this player (higher immunity).\n");
+		ReplyImmune(slot);
 	}
-	return applied;
+	return immune && applied == 0 ? -1 : applied;
 }
 
 static CCSPlayerPawn *AlivePawn(int slot)
@@ -159,20 +159,19 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 									 return;
 								 }
 
-								 // Normalize weapon name: prepend weapon_ if not present
-								 std::string weapon = str::ToLower(*args.Get("weapon"));
-								 if (weapon.find("weapon_") != 0 && weapon.find("item_") != 0)
-								 {
-									 weapon = "weapon_" + weapon;
-								 }
+								 const std::string wanted = str::ToLower(*args.Get("weapon"));
+								 std::string weapon;
 
 								 // Only classnames from the picker table, so a typo or a non-item entity never reaches GiveNamedItem.
-								 bool known = false;
-								 for (int i = 0; i < kWeaponCount && !known; i++)
+								 for (int i = 0; i < kWeaponCount && weapon.empty(); i++)
 								 {
-									 known = weapon == kWeapons[i].classname;
+									 const std::string classname = kWeapons[i].classname;
+									 if (wanted == classname || wanted == classname.substr(classname.find('_') + 1))
+									 {
+										 weapon = classname;
+									 }
 								 }
-								 if (!known)
+								 if (weapon.empty())
 								 {
 									 CS2A_ReplyToCommandT(slot, "Unknown weapon '%s'.\n", args.Get("weapon")->c_str());
 									 return;
@@ -305,7 +304,7 @@ void RegisterPlayerCommands(CS2ACommandSystem &commands)
 		{
 			if (slot < 0)
 			{
-				CS2A_ReplyToCommandT(slot, "This command cannot be used from console.\n");
+				CS2A_ReplyToCommandT(slot, "This command cannot be used from the server console.\n");
 				return;
 			}
 

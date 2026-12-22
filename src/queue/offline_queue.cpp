@@ -8,7 +8,6 @@
 #include "interfaces/sql_mm/sql_mm.h"
 #include <algorithm>
 #include <fstream>
-#include <cstdio>
 
 CS2AOfflineQueue g_CS2AOfflineQueue;
 
@@ -18,9 +17,7 @@ static const std::string QUEUE_NOTE = "---NOTE---\t";
 
 static std::string QueuePath()
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/addons/cs2admin/queue.txt", g_SMAPI->GetBaseDir());
-	return path;
+	return CS2A_GamePath("addons/cs2admin/queue.txt");
 }
 
 static void ReportLostWrite(const char *why, const std::string &query)

@@ -3,6 +3,9 @@
 
 #include <ISmmPlugin.h>
 
+#include <functional>
+#include <utility>
+
 class ICS2KZ;
 
 // Detects other plugins that write the same things we do.
@@ -23,6 +26,11 @@ public:
 	// Re-run detection. Call once everything is loaded, whenever a plugin loads or unloads, and on config reload.
 	// unloading is the plugin going away, whose convars may still be registered.
 	void Refresh(PluginId unloading = 0);
+
+	void SetClanTagListener(std::function<void()> listener)
+	{
+		m_clanTagListener = std::move(listener);
+	}
 
 	// cs2kz's public interface, or null when cs2kz is absent or predates ICS2KZ001.
 	ICS2KZ *CS2KZ() const
@@ -49,6 +57,7 @@ private:
 	bool m_chatConflict = false;
 	bool m_clanTagConflict = false;
 	ICS2KZ *m_cs2kz = nullptr;
+	std::function<void()> m_clanTagListener;
 };
 
 extern CS2AForeignPlugins g_CS2AForeignPlugins;

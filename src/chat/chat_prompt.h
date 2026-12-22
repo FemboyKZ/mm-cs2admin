@@ -19,7 +19,7 @@ public:
 	// Cancels a prompt already waiting.
 	void Prompt(int slot, TextFn onText, CancelFn onCancel = nullptr, bool anyText = false);
 	// True when a waiting prompt took the line.
-	bool Consume(int slot, const char *message);
+	bool Consume(int slot, const std::string &text);
 	// Says so when a prompt runs out, so a late answer isn't typed into public chat unawares.
 	void Expire();
 	void OnClientDisconnect(int slot);

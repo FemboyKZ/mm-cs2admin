@@ -2,16 +2,15 @@
 
 #include "utils/kv_parser.h"
 #include "utils/log.h"
+#include "utils/str.h"
 
 #include "src/common.h"
 #include "src/config/config.h"
-#include "src/tags/tag_manager.h"
 
 #include "interfaces/cs2kz/ics2kz.h"
 #include <tier0/convar.h>
 #include <tier0/icvar.h>
 
-#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -46,13 +45,14 @@ namespace
 
 	void ChatOptionHandler(const std::string &, const std::string &key, const std::string &value, void *userdata)
 	{
-		if (key != "overridePlayerChat")
+		// cs2kz's KeyValues takes any case.
+		if (str::ToLower(key) != "overrideplayerchat")
 		{
 			return;
 		}
 		ChatOptionSearch *search = static_cast<ChatOptionSearch *>(userdata);
 		search->found = true;
-		search->value = (value == "true" || value == "1");
+		search->value = (str::ToLower(value) == "true" || value == "1");
 	}
 
 	// Whether cs2kz is set to render player chat.
@@ -60,8 +60,7 @@ namespace
 	// Missing file or missing key both mean on, matching the default cs2kz itself uses.
 	bool Cs2kzOverridesChat()
 	{
-		char path[512];
-		snprintf(path, sizeof(path), "%s/cfg/cs2kz-server-config.txt", g_SMAPI->GetBaseDir());
+		const std::string path = CS2A_GamePath("cfg/cs2kz-server-config.txt");
 
 		static bool warned = false;
 		ChatOptionSearch search;
@@ -69,7 +68,7 @@ namespace
 		{
 			if (!warned)
 			{
-				MMU_LOG_WARN("%s is loaded but %s could not be read. Assuming it renders chat.\n", kCs2kz, path);
+				MMU_LOG_WARN("%s is loaded but %s could not be read. Assuming it renders chat.\n", kCs2kz, path.c_str());
 			}
 			warned = true;
 			return true;
@@ -167,8 +166,8 @@ void CS2AForeignPlugins::Refresh(PluginId unloading)
 
 	// Either put our tags up or hand the scoreboard back, without waiting for players to reconnect.
 	// A cs2kz that came back knows nothing of the overrides we gave the old instance, so those need re-pushing too.
-	if (m_clanTagOwner != previousClanTag || m_cs2kz != previousCs2kz)
+	if (m_clanTagListener && (m_clanTagOwner != previousClanTag || m_cs2kz != previousCs2kz))
 	{
-		g_CS2ATagManager.UpdateAllClanTags();
+		m_clanTagListener();
 	}
 }

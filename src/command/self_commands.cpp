@@ -1,5 +1,6 @@
 #include "command_util.h"
 
+#include "utils/chat_command.h"
 #include "utils/str.h"
 #include "src/admin/admin_manager.h"
 #include "src/chat/chat_prompt.h"
@@ -150,8 +151,9 @@ void RegisterSelfCommands(CS2ACommandSystem &commands)
 							 });
 
 	// !adminpass <password> - Unlock admin rights held behind a password
+	// Raw, a password may hold a =.
 	commands.RegisterCommand(
-		"adminpass", "cs2admin", CS2ADMIN_FLAG_NONE, {{{"password"}}, "password"}, "Usage: !adminpass <password>\n",
+		"adminpass", "cs2admin", CS2ADMIN_FLAG_NONE, {{{"password"}}, "password", true}, "Usage: !adminpass <password>\n",
 		[](int slot, const mmu::Args &args)
 		{
 			if (!g_CS2APlayerManager.Get(slot))
@@ -162,7 +164,7 @@ void RegisterSelfCommands(CS2ACommandSystem &commands)
 
 			if (const std::string *password = args.Get("password"))
 			{
-				SubmitAdminPassword(slot, *password);
+				SubmitAdminPassword(slot, mmu::StripSayQuotes(password->c_str()));
 				return;
 			}
 

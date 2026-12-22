@@ -11,8 +11,6 @@
 
 #include "tier0/convar.h"
 
-#include <cstdio>
-#include <cstring>
 #include <string>
 
 CS2ADiscord g_CS2ADiscord;

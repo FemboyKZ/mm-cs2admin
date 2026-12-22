@@ -11,6 +11,7 @@
 #include "src/admin/admin_manager.h"
 #include "src/lang/translations.h"
 #include "src/utils/duration.h"
+#include "src/utils/history.h"
 #include "src/utils/print_utils.h"
 #include "src/utils/discord_notify.h"
 
@@ -263,7 +264,7 @@ bool CS2ABanManager::BanPlayer(int targetSlot, int time, const char *reason, int
 	return true;
 }
 
-bool CS2ABanManager::AddBan(const char *authid, const char *name, int time, const char *reason, int adminSlot)
+bool CS2ABanManager::AddBan(const char *authid, const char *name, const char *ip, int time, const char *reason, int adminSlot)
 {
 	if (!g_CS2ADatabase.IsInitialized() || !authid)
 	{
@@ -281,7 +282,7 @@ bool CS2ABanManager::AddBan(const char *authid, const char *name, int time, cons
 		return false;
 	}
 
-	InsertBan("", authid, name, time, why.c_str(), adminSlot);
+	InsertBan(ip, authid, name, time, why.c_str(), adminSlot);
 
 	CS2A_LogAction(adminSlot, str::Format("Added offline ban for %s (%d min). Reason: %s", authid, time, why.c_str()).c_str());
 	g_CS2ADiscord.NotifyOnText(adminSlot, "AddBan", authid, why.c_str(), time);
@@ -336,7 +337,7 @@ bool CS2ABanManager::BanIP(const char *ip, int time, const char *reason, int adm
 	return true;
 }
 
-// An empty authid makes an IP ban, an empty ip a SteamID one.
+// An empty authid makes an IP ban.
 void CS2ABanManager::InsertBan(const char *ip, const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot)
 {
 	const bool ipBan = !authid || !*authid;
@@ -424,7 +425,7 @@ void CS2ABanManager::Lift(const std::string &target, const std::string &where, s
 							 mmu::sql::ForEachRow(result, [&bid](ISQLResult *rs) { bid = rs->GetInt64(0); });
 							 if (!result || bid != 0)
 							 {
-								 apply(UnbanResult::Unbanned, bid);
+								 apply(result ? UnbanResult::Unbanned : UnbanResult::Queued, bid);
 							 }
 							 else
 							 {
@@ -548,16 +549,19 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 
 							 if (action == 4)
 							 {
-								 CS2A_ChatToAdminsT("WARNING: Player \"%s\" (%s) has %d matching IP ban(s).\n", player->name.c_str(),
-													player->authid.c_str(), count);
+								 if (!player->sleuthShown)
+								 {
+									 player->sleuthShown = true;
+									 CS2A_ChatToAdminsT("WARNING: Player \"%s\" (%s) has %d matching IP ban(s).\n", player->name.c_str(),
+														player->authid.c_str(), count);
+								 }
 								 return;
 							 }
 
-							 const std::string reason = str::Format("Sleuth auto-ban: %d matching IP ban(s)", count);
 							 if (action == 5)
 							 {
 								 MMU_LOG_INFO("Sleuth: kicking \"%s\" - %d IP bans found.\n", player->name.c_str(), count);
-								 g_CS2ABanManager.KickPlayer(slot, -1, reason.c_str());
+								 g_CS2ABanManager.KickPlayer(slot, -1, str::Format("Sleuth: %d matching IP ban(s)", count).c_str());
 								 return;
 							 }
 
@@ -580,6 +584,7 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 
 							 const std::string name = player->name;
 							 const std::string authid = player->authid;
+							 const std::string reason = str::Format("Sleuth auto-ban: %d matching IP ban(s)", count);
 							 if (!g_CS2ABanManager.BanPlayer(slot, banTime, reason.c_str(), -1))
 							 {
 								 return;

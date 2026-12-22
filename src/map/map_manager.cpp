@@ -12,12 +12,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -68,14 +65,13 @@ void CS2AMapManager::ScanLocalMaps()
 {
 	m_localMaps.clear();
 
-	char path[512];
-	snprintf(path, sizeof(path), "%s/maps", g_SMAPI->GetBaseDir());
+	const std::string path = CS2A_GamePath("maps");
 
 	std::error_code ec;
 	fs::directory_iterator it(fs::path(path), ec);
 	if (ec)
 	{
-		MMU_LOG_WARN("Could not scan maps folder: %s\n", path);
+		MMU_LOG_WARN("Could not scan maps folder: %s\n", path.c_str());
 		return;
 	}
 
@@ -182,8 +178,7 @@ void CS2AMapManager::LoadMapList()
 
 	ScanLocalMaps();
 
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/maplist.txt", g_SMAPI->GetBaseDir());
+	const std::string path = CS2A_GamePath("cfg/maplist.txt");
 
 	std::ifstream file(path);
 	if (!file.is_open())
@@ -191,7 +186,7 @@ void CS2AMapManager::LoadMapList()
 		// rtv's list stands in.
 		if (!Rtv())
 		{
-			MMU_LOG_WARN("Could not open maplist file: %s\n", path);
+			MMU_LOG_WARN("Could not open maplist file: %s\n", path.c_str());
 		}
 		return;
 	}

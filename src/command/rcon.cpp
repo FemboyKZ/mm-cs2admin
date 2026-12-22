@@ -1,4 +1,5 @@
 #include "rcon.h"
+#include "command_util.h"
 #include "utils/str.h"
 #include "src/common.h"
 #include "src/utils/print_utils.h"
@@ -60,6 +61,11 @@ namespace
 // Send captured spew text back to the player's console, line by line.
 static void ReplyConsoleOutput(int slot, const std::string &text, bool truncated)
 {
+	// The server console has printed it already.
+	if (slot < 0)
+	{
+		return;
+	}
 	if (text.empty())
 	{
 		CS2A_ReplyToCommandT(slot, "(no output)\n");
@@ -154,7 +160,7 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 	// Tokenize and dispatch synchronously so we can capture the command's console output via a temporary logging listener and reply with it.
 	CCommand cc;
 	bool dispatched = false;
-	bool cvarHandled = false;
+	bool handled = false;
 	CCaptureLoggingListener listener;
 
 	// Plugin unloads and ';' lines, which only the command buffer splits, take the queued fallback below.
@@ -162,7 +168,11 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 	{
 		const char *name = cc.Arg(0);
 		ConCommandRef cmdRef(name);
-		if (cmdRef.IsValidRef() && g_pICvar)
+		if (cmdRef.IsValidRef() && cmdutil::RefuseCheat(slot, name, cmdRef.IsFlagSet(FCVAR_CHEAT)))
+		{
+			handled = true;
+		}
+		else if (cmdRef.IsValidRef() && g_pICvar)
 		{
 			CCommandContext ctx(CT_NO_TARGET, CPlayerSlot(-1));
 			LoggingSystem_RegisterLoggingListener(&listener);
@@ -176,13 +186,7 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 			ConVarRefAbstract cvar(name);
 			if (cvar.IsConVarDataValid())
 			{
-				// SetString skips the console's sv_cheats check.
-				ConVarRefAbstract cheats("sv_cheats");
-				if (cc.ArgC() >= 2 && cvar.IsFlagSet(FCVAR_CHEAT) && !(cheats.IsConVarDataValid() && cheats.GetBool()))
-				{
-					CS2A_ReplyToCommandT(slot, "%s is a cheat convar and sv_cheats is off.\n", cvar.GetName());
-				}
-				else if (cc.ArgC() >= 2)
+				if (cc.ArgC() >= 2 && !cmdutil::RefuseCheat(slot, cvar.GetName(), cvar.IsFlagSet(FCVAR_CHEAT)))
 				{
 					// The whole rest of the line, as the console sets it.
 					std::string value = str::Trim(cc.ArgS());
@@ -200,7 +204,7 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 				{
 					ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
 				}
-				cvarHandled = true;
+				handled = true;
 			}
 		}
 	}
@@ -210,7 +214,7 @@ void CS2A_RunRcon(int slot, const std::string &cmd, std::string &logged, std::st
 		CS2A_ReplyToCommandT(slot, "Executed: %s, check console for output.\n", cmd.c_str());
 		ReplyConsoleOutput(slot, listener.Buffer(), listener.Truncated());
 	}
-	else if (!cvarHandled)
+	else if (!handled)
 	{
 		// Fallback: queue via engine. Output cannot be captured because the command is executed at the next frame boundary.
 		std::string queued = cmd + "\n";

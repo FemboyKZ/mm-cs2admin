@@ -1,6 +1,5 @@
 #include "chat_prompt.h"
 
-#include "utils/chat_command.h"
 #include "utils/str.h"
 
 #include "src/command/command_system.h"
@@ -92,15 +91,9 @@ void CS2AChatPrompts::EndSay(int slot)
 	}
 }
 
-bool CS2AChatPrompts::Consume(int slot, const char *message)
+bool CS2AChatPrompts::Consume(int slot, const std::string &text)
 {
-	if (!Waiting(slot))
-	{
-		return false;
-	}
-
-	std::string text = mmu::StripSayQuotes(message);
-	if (text.empty())
+	if (!Waiting(slot) || text.empty())
 	{
 		return false;
 	}

@@ -1,6 +1,6 @@
-#include <cstdio>
 #include "src/cs2admin.h"
 
+#include "src/api/admin_api.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/db/sourcebans.h"
@@ -9,6 +9,7 @@
 #include "src/comm/comm_manager.h"
 #include "src/command/command_system.h"
 #include "src/map/map_manager.h"
+#include "src/chat/chat_flood.h"
 #include "src/chat/chat_processor.h"
 #include "src/chat/chat_prompt.h"
 #include "src/compat/foreign_plugins.h"
@@ -42,7 +43,6 @@
 CGameEntitySystem *g_pEntitySystem = nullptr;
 
 CS2APlugin g_ThisPlugin;
-CS2AForwards g_CS2AForwards;
 
 IServerGameDLL *g_pServerGameDLL = nullptr;
 IServerGameClients *g_pGameClients = nullptr;
@@ -97,12 +97,10 @@ bool CS2APlugin::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bo
 
 	MMU_LOG_INFO("CS2Admin %s loading...%s\n", PLUGIN_FULL_VERSION, late ? " (late)" : "");
 
-	char configPath[512];
-	snprintf(configPath, sizeof(configPath), "%s/cfg/cs2admin/core.cfg", g_SMAPI->GetBaseDir());
-
-	if (!CS2A_LoadConfig(configPath, g_CS2AConfig))
+	const std::string configPath = CS2A_GamePath("cfg/cs2admin/core.cfg");
+	if (!CS2A_LoadConfig(configPath.c_str(), g_CS2AConfig))
 	{
-		MMU_LOG_ERROR("Could not load config from %s\n", configPath);
+		MMU_LOG_ERROR("Could not load config from %s\n", configPath.c_str());
 		MMU_LOG_WARN("Make sure the file exists at: <game_root>/cfg/cs2admin/core.cfg\n");
 		MMU_LOG_WARN("Database features will be disabled. Only flat-file admins will be loaded.\n");
 		m_bConfigLoaded = false;
@@ -195,134 +193,6 @@ bool CS2APlugin::Unload(char *error, size_t maxlen)
 	return true;
 }
 
-// public ICS2Admin interface
-class CS2AdminAPI : public ICS2Admin
-{
-public:
-	bool IsAdmin(int slot) override
-	{
-		return g_CS2AAdminManager.GetPlayerAdmin(slot) != nullptr;
-	}
-
-	uint32_t GetAdminFlags(int slot) override
-	{
-		const AdminEntry *e = g_CS2AAdminManager.GetPlayerAdmin(slot);
-		return e ? e->flags : 0;
-	}
-
-	bool HasFlag(int slot, uint32_t flag) override
-	{
-		return g_CS2AAdminManager.PlayerHasFlag(slot, flag);
-	}
-
-	bool CanUseCommand(int slot, const char *commandName, const char *commandGroup, uint32_t defaultFlag) override
-	{
-		return g_CS2AAdminManager.CanPlayerUseCommand(slot, commandName, commandGroup, defaultFlag);
-	}
-
-	int GetAdminImmunity(int slot) override
-	{
-		const AdminEntry *e = g_CS2AAdminManager.GetPlayerAdmin(slot);
-		return e ? e->immunity : 0;
-	}
-
-	bool HasHigherImmunity(int sourceSlot, int targetSlot) override
-	{
-		return g_CS2AAdminManager.CanTargetSlot(sourceSlot, targetSlot);
-	}
-
-	// Player state queries
-
-	bool IsPlayerConnected(int slot) override
-	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p != nullptr;
-	}
-
-	const char *GetPlayerName(int slot) override
-	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p ? p->name.c_str() : nullptr;
-	}
-
-	const char *GetPlayerAuthId(int slot) override
-	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p ? p->authid.c_str() : nullptr;
-	}
-
-	uint64_t GetPlayerSteamID64(int slot) override
-	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p ? p->steamid64 : 0;
-	}
-
-	const char *GetPlayerIP(int slot) override
-	{
-		PlayerInfo *p = g_CS2APlayerManager.Get(slot);
-		return p ? p->ip.c_str() : nullptr;
-	}
-
-	bool IsMuted(int slot) override
-	{
-		return g_CS2ACommManager.IsMuted(slot);
-	}
-
-	bool IsGagged(int slot) override
-	{
-		return g_CS2ACommManager.IsGagged(slot);
-	}
-
-	bool IsChatHidden(int slot) override
-	{
-		return g_CS2APrompts.IsChatHidden(slot);
-	}
-
-	// Programmatic admin actions
-
-	bool BanPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
-	{
-		return g_CS2ABanManager.BanPlayer(targetSlot, timeMinutes, reason, adminSlot);
-	}
-
-	bool KickPlayer(int targetSlot, int adminSlot, const char *reason) override
-	{
-		return g_CS2ABanManager.KickPlayer(targetSlot, adminSlot, reason);
-	}
-
-	bool MutePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
-	{
-		return g_CS2ACommManager.BlockPlayer(targetSlot, COMM_MUTE, timeMinutes, reason, adminSlot) != 0;
-	}
-
-	bool GagPlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
-	{
-		return g_CS2ACommManager.BlockPlayer(targetSlot, COMM_GAG, timeMinutes, reason, adminSlot) != 0;
-	}
-
-	bool SilencePlayer(int targetSlot, int adminSlot, int timeMinutes, const char *reason) override
-	{
-		return g_CS2ACommManager.BlockPlayer(targetSlot, COMM_SILENCE, timeMinutes, reason, adminSlot) != 0;
-	}
-
-	bool UnmutePlayer(int targetSlot, int adminSlot) override
-	{
-		return g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_MUTE, adminSlot) != 0;
-	}
-
-	bool UngagPlayer(int targetSlot, int adminSlot) override
-	{
-		return g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_GAG, adminSlot) != 0;
-	}
-
-	bool UnsilencePlayer(int targetSlot, int adminSlot) override
-	{
-		return g_CS2ACommManager.UnblockPlayer(targetSlot, COMM_SILENCE, adminSlot) != 0;
-	}
-};
-
-static CS2AdminAPI g_CS2AdminAPI;
-
 void *CS2APlugin::OnMetamodQuery(const char *iface, int *ret)
 {
 	// 002's actions returned void, the rest is the same.
@@ -332,7 +202,7 @@ void *CS2APlugin::OnMetamodQuery(const char *iface, int *ret)
 		{
 			*ret = META_IFACE_OK;
 		}
-		return static_cast<ICS2Admin *>(&g_CS2AdminAPI);
+		return CS2A_AdminAPI();
 	}
 	if (!strcmp(iface, CS2ADMIN_FORWARDS_INTERFACE))
 	{
@@ -500,16 +370,14 @@ void CS2APlugin::ReloadAll(bool byAdmin)
 
 void CS2APlugin::ReloadConfig(bool byAdmin)
 {
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/cs2admin/core.cfg", g_SMAPI->GetBaseDir());
-
+	const std::string path = CS2A_GamePath("cfg/cs2admin/core.cfg");
 	const std::string prefix = g_CS2AConfig.database.prefix;
-	if (!CS2A_LoadConfig(path, g_CS2AConfig))
+	if (!CS2A_LoadConfig(path.c_str(), g_CS2AConfig))
 	{
-		MMU_LOG_WARN("Failed to reload config from %s, keeping the loaded one.\n", path);
+		MMU_LOG_WARN("Failed to reload config from %s, keeping the loaded one.\n", path.c_str());
 		return;
 	}
-	MMU_LOG_INFO("Config reloaded from %s\n", path);
+	MMU_LOG_INFO("Config reloaded from %s\n", path.c_str());
 
 	if (!m_bConfigLoaded)
 	{
@@ -642,7 +510,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 	g_CS2ACommManager.VerifyComms(slotIdx, steamid64);
 
 	// Check ban/comm history to notify admins on connect
-	if (g_CS2AConfig.checker.printCheckOnConnect)
+	if (g_CS2AConfig.checker.printCheckOnConnect && !player->historyShown)
 	{
 		CS2A_CheckHistory(steamid64, player->ip.c_str(),
 						  [slotIdx, steamid64](int banCount, int muteCount, int gagCount)
@@ -651,6 +519,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientPutInServer(IServerGameClients *, CPl
 							  {
 								  if (PlayerInfo *p = g_CS2APlayerManager.GetHeldBy(slotIdx, steamid64))
 								  {
+									  p->historyShown = true;
 									  CS2A_ChatToAdminsT("Player \"%s\" (%s) has %d ban(s), %d mute(s), %d gag(s) on record.\n", p->name.c_str(),
 														 p->authid.c_str(), banCount, muteCount, gagCount);
 								  }
@@ -725,7 +594,8 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 		return {KHook::Action::Supersede};
 	}
 
-	const char *message = args.ArgC() > 1 ? args.Arg(1) : "";
+	// Not Arg(1), the first word of an unquoted say.
+	const std::string message = mmu::StripSayQuotes(args.ArgS());
 
 	// Prompt answers, like a typed ban reason, are hidden.
 	if (g_CS2APrompts.Consume(slotIdx, message))
@@ -733,50 +603,20 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 		return {KHook::Action::Supersede};
 	}
 
-	// Chat flood detection (before command processing)
-	if (g_CS2AConfig.chatFlood.cooldown > 0.0f && !g_CS2AAdminManager.PlayerHasFlag(slotIdx, CS2ADMIN_FLAG_GENERIC))
+	if (CS2A_BlockChatFlood(slotIdx))
 	{
-		PlayerInfo *player = speaker;
-		if (!player->fakePlayer)
-		{
-			// Not curtime, which restarts every map and would make every message after a map change look like flooding.
-			double now = Plat_FloatTime();
-			double timeSince = now - player->lastChatTime;
-
-			if (timeSince < g_CS2AConfig.chatFlood.cooldown)
-			{
-				player->chatMessageCount++;
-
-				if (player->chatMessageCount >= g_CS2AConfig.chatFlood.maxMessages)
-				{
-					// BlockPlayer announces the gag itself, and returns 0 when a forward blocked it.
-					bool autoGagged = g_CS2AConfig.chatFlood.gagMinutes > 0 && !player->gag.active
-									  && g_CS2ACommManager.BlockPlayer(slotIdx, COMM_GAG, g_CS2AConfig.chatFlood.gagMinutes, "Chat flood", -1) != 0;
-					if (!autoGagged)
-					{
-						CS2A_PrintToChatT(slotIdx, "Slow down! You are sending messages too fast.\n");
-					}
-
-					player->chatMessageCount = 0;
-					player->lastChatTime = now;
-					return {KHook::Action::Supersede};
-				}
-			}
-			else
-			{
-				// Reset counter if enough time passed
-				player->chatMessageCount = 0;
-			}
-
-			player->lastChatTime = now;
-		}
+		return {KHook::Action::Supersede};
 	}
 
 	// Process chat commands (! and / prefixed) BEFORE checking gag.
 	// This allows gagged players to still run commands like !ungag requests.
 	// A command with the normal prefix stays visible, so it falls through to the gag check and chat rendering below.
-	bool silent = false;
-	if (g_CS2ACommandSystem.ProcessChatMessage(slotIdx, message, silent) && silent)
+	const CS2ACommandSystem::ChatLine line = g_CS2ACommandSystem.ProcessChatMessage(slotIdx, message);
+	if (line == CS2ACommandSystem::ChatLine::Hidden)
+	{
+		g_CS2APrompts.HideSay(slotIdx);
+	}
+	if (line != CS2ACommandSystem::ChatLine::Visible)
 	{
 		return {KHook::Action::Supersede};
 	}
@@ -792,7 +632,7 @@ KHook::Return<void> CS2APlugin::Hook_DispatchConCommand(ICvar *, ConCommandRef c
 	// The line itself is swapped in Hook_PostEvent, and only if no plugin supersedes this say.
 	if (g_CS2AChatProcessor.ShouldRender(slotIdx))
 	{
-		g_CS2AChatProcessor.RenderSay(mmu::StripSayQuotes(message).c_str(), isSayTeam);
+		g_CS2AChatProcessor.RenderSay(message.c_str(), isSayTeam);
 	}
 
 	return {KHook::Action::Ignore};

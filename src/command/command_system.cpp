@@ -5,7 +5,6 @@
 #include "utils/log.h"
 #include "utils/str.h"
 #include "src/admin/admin_manager.h"
-#include "src/chat/chat_prompt.h"
 #include "src/config/config.h"
 #include "src/lang/translations.h"
 #include "src/player/player_manager.h"
@@ -106,34 +105,23 @@ bool CS2ACommandSystem::IsCommandLine(const std::string &message) const
 	return it != m_commands.end() && !Yielded(it->first);
 }
 
-bool CS2ACommandSystem::ProcessChatMessage(int slot, const char *message, bool &silent)
+CS2ACommandSystem::ChatLine CS2ACommandSystem::ProcessChatMessage(int slot, const std::string &message)
 {
-	std::string msg = mmu::StripSayQuotes(message);
-	if (msg.empty())
-	{
-		return false;
-	}
-
 	mmu::ChatCommand cmd;
-	if (!mmu::ParseChatCommand(msg, g_CS2AConfig.general.commandPrefix, g_CS2AConfig.general.silentCommandPrefix, cmd))
+	if (!mmu::ParseChatCommand(message, g_CS2AConfig.general.commandPrefix, g_CS2AConfig.general.silentCommandPrefix, cmd))
 	{
-		return false;
+		return ChatLine::Visible;
 	}
 
 	auto it = m_commands.find(cmd.name);
 	if (it == m_commands.end() || Yielded(it->first))
 	{
-		return false;
+		return ChatLine::Visible;
 	}
 
 	const bool hidden = it->second.hidden;
-	silent = cmd.silent || hidden;
-	if (hidden)
-	{
-		g_CS2APrompts.HideSay(slot);
-	}
 	ParseAndRun(it->first, it->second, slot, cmd.argLine);
-	return true;
+	return hidden ? ChatLine::Hidden : cmd.silent ? ChatLine::Silent : ChatLine::Visible;
 }
 
 void CS2ACommandSystem::RegisterBuiltinCommands()
@@ -265,6 +253,12 @@ void CS2ACommandSystem::DispatchConsoleLine(const char *cmdName, const std::stri
 	ParseAndRun(it->first, it->second, slot, line);
 }
 
+// Keeps pointers into both strings.
+static ConCommand *NewConsoleCommand(const std::string &name, const std::string &desc)
+{
+	return new ConCommand(name.c_str(), ConsoleCommandCallback, desc.c_str(), FCVAR_CLIENT_CAN_EXECUTE);
+}
+
 void CS2ACommandSystem::RegisterConsoleCommands()
 {
 	for (auto &kv : m_commands)
@@ -281,7 +275,7 @@ void CS2ACommandSystem::RegisterConsoleCommands()
 		{
 			continue;
 		}
-		entry.cmd = new ConCommand(entry.name.c_str(), ConsoleCommandCallback, entry.desc.c_str(), FCVAR_CLIENT_CAN_EXECUTE);
+		entry.cmd = NewConsoleCommand(entry.name, entry.desc);
 	}
 }
 
@@ -311,7 +305,7 @@ void CS2ACommandSystem::YieldMapsCommand(bool yield)
 		}
 		else if (!entry.cmd)
 		{
-			entry.cmd = new ConCommand(entry.name.c_str(), ConsoleCommandCallback, entry.desc.c_str(), FCVAR_CLIENT_CAN_EXECUTE);
+			entry.cmd = NewConsoleCommand(entry.name, entry.desc);
 		}
 	}
 }

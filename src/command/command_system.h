@@ -40,11 +40,16 @@ public:
 	// Must be called from CS2APlugin::Unload().
 	void Shutdown();
 
+	enum class ChatLine
+	{
+		Visible,
+		Silent,
+		// See ICS2Admin::IsChatHidden.
+		Hidden,
+	};
+
 	// Process a chat message. Called from the say/say_team hook.
-	// Returns true if the message was a command (and was handled),
-	// false if it's a normal chat message.
-	// silent is set when the command used the silent prefix, so the chat line should be hidden.
-	bool ProcessChatMessage(int slot, const char *message, bool &silent);
+	ChatLine ProcessChatMessage(int slot, const std::string &message);
 
 	// Run a chat command's handler from outside chat, like a menu flow ending in the command.
 	// cmdName = command name without "mm_" prefix (e.g. "who").

@@ -9,7 +9,6 @@
 #include "interfaces/sql_mm/sql_mm.h"
 
 #include <cstring>
-#include <cstdio>
 
 void CS2AAdminManager::RunLoadQuery(uint32_t generation, const char *query, const char *what, std::function<void(ISQLQuery *)> readRows,
 									std::function<void()> onComplete)

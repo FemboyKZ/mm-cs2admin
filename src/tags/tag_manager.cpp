@@ -208,6 +208,7 @@ namespace
 
 void CS2ATagManager::Init()
 {
+	g_CS2AForeignPlugins.SetClanTagListener([this]() { UpdateAllClanTags(); });
 	g_CS2AForwards.RegisterOnClientPostAdminCheck(g_PLID,
 												  [this](int slot)
 												  {
@@ -224,8 +225,7 @@ void CS2ATagManager::LoadTags()
 {
 	m_tags.clear();
 
-	char path[512];
-	snprintf(path, sizeof(path), "%s/cfg/cs2admin/tags.cfg", g_SMAPI->GetBaseDir());
+	const std::string path = CS2A_GamePath("cfg/cs2admin/tags.cfg");
 
 	std::ifstream file(path);
 	if (!file.is_open())
@@ -233,7 +233,7 @@ void CS2ATagManager::LoadTags()
 		// Only worth complaining about when the server actually asked for tags.
 		if (g_CS2AConfig.tags.chatTags || g_CS2AConfig.tags.leaderboardTags)
 		{
-			MMU_LOG_WARN("Tags are enabled but %s could not be opened. No tags loaded.\n", path);
+			MMU_LOG_WARN("Tags are enabled but %s could not be opened. No tags loaded.\n", path.c_str());
 		}
 		return;
 	}

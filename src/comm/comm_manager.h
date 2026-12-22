@@ -7,7 +7,6 @@
 #include <string>
 #include <functional>
 #include <unordered_map>
-#include <vector>
 
 // Comm punishment types for mute/gag DB entries
 enum CommPunishType
@@ -101,6 +100,7 @@ private:
 	{
 		int immunity = 0;
 		uint64_t steamid64 = 0;
+		long long ends = 0; // 0 for permanent
 	};
 
 	// Who placed a block, by authid suffix, type and created. A row has no aid for a flat-file admin.

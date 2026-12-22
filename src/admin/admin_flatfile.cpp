@@ -9,7 +9,6 @@
 #include <sstream>
 #include <vector>
 #include <cctype>
-#include <cstdio>
 #include <cstdlib>
 
 // Blanks out /* */ blocks, which the line-based loader below would read as live config.
@@ -137,9 +136,7 @@ namespace
 
 	std::string ConfigPath(const char *file)
 	{
-		char path[512];
-		snprintf(path, sizeof(path), "%s/cfg/cs2admin/%s", g_SMAPI->GetBaseDir(), file);
-		return path;
+		return CS2A_GamePath(std::string("cfg/cs2admin/") + file);
 	}
 
 	bool AllDigits(const std::string &s)

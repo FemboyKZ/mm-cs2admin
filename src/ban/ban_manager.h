@@ -34,9 +34,9 @@ public:
 	// Returns false when the target is gone, the time is out of range or a forward blocked the ban.
 	bool BanPlayer(int targetSlot, int time, const char *reason, int adminSlot);
 
-	// Ban by SteamID string (for offline bans / addban). name may be empty.
+	// Ban by SteamID string (for offline bans / addban). name and ip may be empty.
 	// Returns false when there is no database to write to or a forward blocked it.
-	bool AddBan(const char *authid, const char *name, int time, const char *reason, int adminSlot);
+	bool AddBan(const char *authid, const char *name, const char *ip, int time, const char *reason, int adminSlot);
 
 	// Ban by IP address. Returns false when there is no database to write to or a forward blocked it.
 	bool BanIP(const char *ip, int time, const char *reason, int adminSlot);

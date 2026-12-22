@@ -109,12 +109,12 @@ void CS2AMapManager::ScanLocalMaps()
 	MMU_LOG_INFO("Found %d local map(s) in maps folder\n", (int)m_localMaps.size());
 }
 
-std::string CS2AMapManager::MatchLocalMap(int slot, const std::string &input, std::string &error) const
+std::string CS2AMapManager::MatchLocalMap(int slot, const std::string &input, bool exactOnly, std::string &error) const
 {
 	const std::string search = str::ToLower(input);
 	std::vector<std::string> matches = MatchNames(
 		m_localMaps, [&search](const std::string &name) { return str::ToLower(name) == search; },
-		[&search](const std::string &name) { return str::ToLower(name).find(search) != std::string::npos; });
+		[&](const std::string &name) { return !exactOnly && str::ToLower(name).find(search) != std::string::npos; });
 
 	if (matches.size() == 1)
 	{
@@ -282,7 +282,8 @@ bool CS2AMapManager::ResolveMap(int slot, const std::string &input, MapEntry &ou
 		return true;
 	}
 
-	if (FindMap(slot, input, out, error, outMatches))
+	std::vector<MapEntry> listed;
+	if (FindMap(slot, input, out, error, &listed))
 	{
 		// A maplist typo would otherwise be announced as a change.
 		if (!out.isWorkshop && !g_pEngine->IsMapValid(out.mapName.c_str()))
@@ -293,7 +294,12 @@ bool CS2AMapManager::ResolveMap(int slot, const std::string &input, MapEntry &ou
 		return true;
 	}
 
-	std::string resolved = MatchLocalMap(slot, input, error);
+	// Several listed maps matched, so a partial file name must not settle it.
+	std::string resolved = MatchLocalMap(slot, input, !listed.empty(), error);
+	if (outMatches)
+	{
+		*outMatches = std::move(listed);
+	}
 	// error is the ambiguous list, or FindMap's "No map found"
 	if (resolved.empty() || !g_pEngine->IsMapValid(resolved.c_str()))
 	{

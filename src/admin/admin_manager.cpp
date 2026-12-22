@@ -342,7 +342,7 @@ void CS2AAdminManager::AssignAdminToPlayer(int slot)
 	bool found = LookupAdmin(normalized.c_str(), merged);
 	merged.name = player->name;
 
-	if (found && !merged.password.empty() && merged.password != m_playerPassword[slot])
+	if (found && !merged.password.empty() && merged.password != player->adminPassword)
 	{
 		MMU_LOG_INFO("Admin \"%s\" (%s) has not given their password, no rights assigned.\n", player->name.c_str(), normalized.c_str());
 		found = false;
@@ -375,7 +375,6 @@ void CS2AAdminManager::ClearPlayerAdmin(int slot)
 	}
 	m_playerHasAdmin[slot] = false;
 	m_playerAdmins[slot] = {};
-	m_playerPassword[slot].clear();
 }
 
 CS2AAdminManager::PasswordResult CS2AAdminManager::SubmitPassword(int slot, const std::string &password)
@@ -410,7 +409,7 @@ CS2AAdminManager::PasswordResult CS2AAdminManager::SubmitPassword(int slot, cons
 		return PasswordResult::Wrong;
 	}
 
-	m_playerPassword[slot] = password;
+	player->adminPassword = password;
 	m_passwordFailures.erase(player->steamid64);
 	AuthorizePlayer(slot);
 	return PasswordResult::Unlocked;

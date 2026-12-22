@@ -591,6 +591,7 @@ void CS2ATagManager::OnClientDisconnect(int slot)
 	m_prefGeneration[slot]++;
 	m_selected[slot].clear();
 	m_tagDisabled[slot] = false;
+	m_prefUnsaved[slot] = false;
 	m_clanTag[slot][0] = '\0';
 	// The next player in this slot brings their own controller state, so ours must not carry over.
 	m_clanCaptured[slot] = false;
@@ -605,6 +606,11 @@ void CS2ATagManager::LoadPlayerPref(int slot, uint64_t steamid64)
 	}
 	if (!g_CS2ADatabase.IsConnected())
 	{
+		return;
+	}
+	if (m_prefUnsaved[slot])
+	{
+		SavePlayerPref(slot);
 		return;
 	}
 
@@ -647,7 +653,9 @@ void CS2ATagManager::SavePlayerPref(int slot)
 	}
 
 	// Not queued: a lost pick is harmless, and picks must not fill the queue that bans and blocks need.
-	if (!g_CS2ADatabase.IsConnected())
+	// LoadPlayerPref tries again.
+	m_prefUnsaved[slot] = !g_CS2ADatabase.IsConnected();
+	if (m_prefUnsaved[slot])
 	{
 		return;
 	}
@@ -655,5 +663,12 @@ void CS2ATagManager::SavePlayerPref(int slot)
 	const std::string values = str::Format("%llu, '%s', %d", (unsigned long long)player->steamid64,
 										   g_CS2ADatabase.Escape(m_selected[slot].c_str()).c_str(), m_tagDisabled[slot] ? 1 : 0);
 	const std::string query = g_CS2ADatabase.Upsert(g_CS2AConfig.database.prefix + "_cs2a_tagprefs", "steamid64", "tag_id, disabled", values);
-	g_CS2ADatabase.Query(query.c_str(), nullptr);
+	g_CS2ADatabase.Query(query.c_str(),
+						 [slot, generation = m_prefGeneration[slot]](ISQLQuery *result)
+						 {
+							 if (!result && generation == g_CS2ATagManager.m_prefGeneration[slot])
+							 {
+								 g_CS2ATagManager.m_prefUnsaved[slot] = true;
+							 }
+						 });
 }

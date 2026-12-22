@@ -61,7 +61,6 @@ void CS2AOfflineQueue::Submit(const std::string &query, std::function<void()> on
 
 void CS2AOfflineQueue::Send(Entry &entry)
 {
-	entry.attempts++;
 	// Before the query: a disconnected one answers at once.
 	entry.inFlight = true;
 
@@ -78,8 +77,14 @@ void CS2AOfflineQueue::OnAnswer(uint64_t id, bool written)
 	}
 	if (!written && !it->cancelled)
 	{
-		// ProcessQueue sends it again.
-		it->inFlight = false;
+		// Only counts as an attempt when the server still answers, an outage must not use them up.
+		// One probe covers every write that failed ahead of it, answers come in order.
+		it->failed = true;
+		if (!m_probing)
+		{
+			m_probing = true;
+			g_CS2ADatabase.Query("SELECT 1", [](ISQLQuery *result) { g_CS2AOfflineQueue.OnProbe(result != nullptr); });
+		}
 		return;
 	}
 	std::function<void()> onWritten = std::move(it->onWritten);
@@ -88,6 +93,21 @@ void CS2AOfflineQueue::OnAnswer(uint64_t id, bool written)
 	if (written && onWritten)
 	{
 		onWritten();
+	}
+}
+
+void CS2AOfflineQueue::OnProbe(bool serverUp)
+{
+	m_probing = false;
+	for (Entry &entry : m_entries)
+	{
+		if (entry.failed)
+		{
+			// ProcessQueue sends it again.
+			entry.failed = false;
+			entry.inFlight = false;
+			entry.attempts += serverUp ? 1 : 0;
+		}
 	}
 }
 
@@ -102,7 +122,7 @@ void CS2AOfflineQueue::Cancel(const std::function<bool(const std::string &note)>
 										   return false;
 									   }
 									   e.cancelled = true;
-									   return !e.inFlight;
+									   return !e.inFlight || e.failed;
 								   }),
 					m_entries.end());
 	if (m_entries.size() != before && !m_loading)

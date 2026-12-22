@@ -4,6 +4,7 @@
 #include "src/common.h"
 #include "game/players.h"
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct CommBlock
@@ -32,6 +33,9 @@ struct PlayerInfo : mmu::Player
 	bool sleuthChecked = false;
 	// A ban, comm or sleuth query failed, CS2APlugin asks again.
 	bool checkFailed = false;
+
+	// What they gave to !adminpass.
+	std::string adminPassword;
 };
 
 // Disconnected player record for !listdc
@@ -47,8 +51,9 @@ class CS2APlayerManager : public mmu::Players<PlayerInfo>
 {
 public:
 	void OnClientConnected(int slot, const char *name, uint64_t xuid, const char *address, bool fakePlayer);
-	// `record` false keeps the player out of !listdc.
-	void OnClientDisconnect(int slot, bool record);
+	// `left` false for a map change, which disconnects everyone.
+	// The player then stays out of !listdc, and gets their comm blocks and admin password back on return.
+	void OnClientDisconnect(int slot, bool left);
 	// Players::OnLateLoad, plus what it leaves out: bots, authids and names.
 	void OnLateLoad();
 
@@ -72,6 +77,19 @@ private:
 	// The last 20, oldest first.
 	std::vector<DisconnectedPlayer> m_disconnected;
 	static const int MAX_DISCONNECTED = 20;
+
+	struct Carried
+	{
+		double since = 0.0;
+		CommBlock mute;
+		CommBlock gag;
+		std::string adminPassword;
+	};
+
+	// By SteamID64.
+	std::unordered_map<uint64_t, Carried> m_carried;
+	// Seconds to come back in after a map change, a workshop map may have to download first.
+	static constexpr double CARRY_TIME = 600.0;
 };
 
 extern CS2APlayerManager g_CS2APlayerManager;

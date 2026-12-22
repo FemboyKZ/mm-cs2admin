@@ -8,7 +8,7 @@
 
 // Write-ahead journal for every DB write that must not be lost.
 //
-// A failed query is only reported once a later one answers, and a crash loses whatever was still waiting.
+// A failed query is not sent again by itself, and a crash loses whatever was still waiting.
 // Entries are therefore persisted before they are sent and only dropped once their success callback lands.
 class CS2AOfflineQueue
 {
@@ -51,20 +51,25 @@ private:
 		uint64_t id = 0;
 		std::string query;
 		std::string note;
+		// Failures while the server was up.
 		int attempts = 0;
 		// Sent and not answered yet.
 		bool inFlight = false;
+		// Failed and waiting for the probe, still inFlight.
+		bool failed = false;
 		bool cancelled = false;
 		std::function<void()> onWritten;
 	};
 
 	void Send(Entry &entry);
 	void OnAnswer(uint64_t id, bool written);
+	void OnProbe(bool serverUp);
 
 	static constexpr int MAX_ATTEMPTS = 5;
 
 	std::vector<Entry> m_entries;
 	uint64_t m_nextId = 1;
+	bool m_probing = false;
 	// A restore can cancel entries mid-load, and saving then would write the file half read.
 	bool m_loading = false;
 };

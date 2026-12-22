@@ -210,9 +210,6 @@ private:
 
 	static constexpr double RELOAD_TIMEOUT = 30.0;
 
-	// What each slot gave to !adminpass.
-	std::string m_playerPassword[MAXPLAYERS];
-
 	// Wrong tries by SteamID64, so a reconnect does not reset them. Cleared by a right one.
 	struct PasswordFailures
 	{

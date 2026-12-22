@@ -16,15 +16,36 @@ void CS2APlayerManager::OnClientConnected(int slot, const char *name, uint64_t x
 	{
 		p->authid = SteamID64ToAuthId(xuid);
 		p->name = CS2A_StripControlChars(p->name);
+
+		auto it = m_carried.find(xuid);
+		if (it != m_carried.end())
+		{
+			if (Plat_FloatTime() - it->second.since < CARRY_TIME)
+			{
+				p->mute = std::move(it->second.mute);
+				p->gag = std::move(it->second.gag);
+				p->adminPassword = std::move(it->second.adminPassword);
+			}
+			m_carried.erase(it);
+		}
 	}
 }
 
-void CS2APlayerManager::OnClientDisconnect(int slot, bool record)
+void CS2APlayerManager::OnClientDisconnect(int slot, bool left)
 {
 	const PlayerInfo *p = Get(slot);
-	if (record && p && !p->fakePlayer && p->steamid64 != 0)
+	if (p && !p->fakePlayer && p->steamid64 != 0)
 	{
-		AddDisconnectedPlayer(*p);
+		if (left)
+		{
+			AddDisconnectedPlayer(*p);
+		}
+		else if (p->mute.active || p->gag.active || !p->adminPassword.empty())
+		{
+			const double now = Plat_FloatTime();
+			std::erase_if(m_carried, [now](const auto &entry) { return now - entry.second.since >= CARRY_TIME; });
+			m_carried[p->steamid64] = {now, p->mute, p->gag, p->adminPassword};
+		}
 	}
 	Players::OnClientDisconnect(slot);
 }

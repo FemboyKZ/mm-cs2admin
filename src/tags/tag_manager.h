@@ -97,6 +97,8 @@ private:
 
 	// Bumped so an older LoadPlayerPref answer can be dropped.
 	uint32_t m_prefGeneration[MAXPLAYERS] = {};
+	// Picked while the database was down.
+	bool m_prefUnsaved[MAXPLAYERS] = {};
 
 	// Backing storage for the clan tag. See CCSPlayerController::SetClan.
 	char m_clanTag[MAXPLAYERS][64] = {};

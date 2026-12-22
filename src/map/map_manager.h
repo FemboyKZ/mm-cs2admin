@@ -91,9 +91,9 @@ private:
 	// Used as a fallback when the maplist misses.
 	void ScanLocalMaps();
 
-	// Partial-match input against m_localMaps, same rules as FindMap.
+	// Partial-match input against m_localMaps, same rules as FindMap unless exactOnly.
 	// Returns the full map name, "" if no match.
-	std::string MatchLocalMap(int slot, const std::string &input, std::string &error) const;
+	std::string MatchLocalMap(int slot, const std::string &input, bool exactOnly, std::string &error) const;
 
 	// host_workshop_map on an addon that isn't on disk drops the server onto the "error" map,
 	// so an absent one is downloaded before the change is issued.

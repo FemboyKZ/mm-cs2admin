@@ -562,9 +562,11 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 							 }
 
 							 int banTime = 0;
+							 // Under a minute must not become 0, which is permanent.
+							 const int minutes = originalLength == 0 ? 0 : std::max(1, originalLength / 60);
 							 if (action == 1)
 							 {
-								 banTime = originalLength / 60; // original length
+								 banTime = minutes; // original length
 							 }
 							 else if (action == 2)
 							 {
@@ -573,7 +575,6 @@ void CS2ABanManager::CheckSleuth(int slot, uint64_t steamid64, const char *ip)
 							 else if (action == 3)
 							 {
 								 // double, permanent once that no longer fits
-								 const int minutes = originalLength / 60;
 								 banTime = minutes > INT_MAX / 120 ? 0 : minutes * 2;
 							 }
 

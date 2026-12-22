@@ -142,7 +142,8 @@ void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 	}
 
 	long long now = (long long)std::time(nullptr);
-	std::string query = str::Format("INSERT INTO %s_log (type, title, message, function, query, aid, host, created) "
+	// `function` is a reserved word in MySQL 8.
+	std::string query = str::Format("INSERT INTO %s_log (type, title, message, `function`, query, aid, host, created) "
 									"VALUES ('m', '%s', '%s', 'cs2admin', '', %s, '', %lld)",
 									g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(title).c_str(),
 									g_CS2ADatabase.Escape(message ? message : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now);

@@ -16,6 +16,7 @@ public:
 	// Hands the slot's next chat line to onText.
 	// "cancel" drops it and calls onCancel, commands still run, and it expires after a minute.
 	// anyText also takes a prefixed line that names no command, for passwords.
+	// Cancels a prompt already waiting.
 	void Prompt(int slot, TextFn onText, CancelFn onCancel = nullptr, bool anyText = false);
 	// True when a waiting prompt took the line.
 	bool Consume(int slot, const char *message);

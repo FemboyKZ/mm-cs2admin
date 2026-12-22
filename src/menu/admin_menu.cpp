@@ -272,7 +272,6 @@ namespace menuflow
 					return;
 				}
 				CS2A_ReplyToCommandT(s, "Type the reason in chat, or cancel to stop.\n");
-				g_AdminMenus.Suspend(s);
 				g_CS2APrompts.Prompt(
 					s,
 					[apply, minutes](int s2, const std::string &text)
@@ -281,6 +280,8 @@ namespace menuflow
 						apply(s2, minutes, text);
 					},
 					[](int s2) { g_AdminMenus.Resume(s2); });
+				// After Prompt, a prompt it replaces resumes the slot's menu.
+				g_AdminMenus.Suspend(s);
 			},
 			options);
 	}

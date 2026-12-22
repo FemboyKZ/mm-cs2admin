@@ -338,18 +338,20 @@ void CS2ACommManager::InsertComm(const char *authid, const char *name, int timeM
 
 	int lengthSec = (timeMinutes > 0 && timeMinutes <= INT_MAX / 60) ? timeMinutes * 60 : 0;
 	long long now = (long long)std::time(nullptr);
+	// As in CS2ABanManager::InsertBan.
+	const long long ends = std::min<long long>(now + lengthSec, INT_MAX);
 
 	std::string query =
 		str::Format("INSERT INTO %s_comms (authid, name, created, ends, length, reason, aid, adminIp, sid, type) "
 					"VALUES ('%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %s, %d)",
 					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(authid).c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now,
-					now + lengthSec, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
+					ends, lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
 					g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_ServerIdSql().c_str(), type);
 
 	PendingComm pending;
 	pending.authSuffix = ExtractAuthSuffix(authid);
 	pending.type = type;
-	pending.ends = lengthSec > 0 ? now + lengthSec : 0;
+	pending.ends = lengthSec > 0 ? ends : 0;
 	pending.reason = reason ? reason : "";
 	CommBlock issuer;
 	RecordIssuer(adminSlot, issuer);

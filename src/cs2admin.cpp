@@ -503,6 +503,7 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 	char path[512];
 	snprintf(path, sizeof(path), "%s/cfg/cs2admin/core.cfg", g_SMAPI->GetBaseDir());
 
+	const std::string prefix = g_CS2AConfig.database.prefix;
 	if (!CS2A_LoadConfig(path, g_CS2AConfig))
 	{
 		MMU_LOG_WARN("Failed to reload config from %s, keeping the loaded one.\n", path);
@@ -516,6 +517,12 @@ void CS2APlugin::ReloadConfig(bool byAdmin)
 		m_bConfigLoaded = true;
 		StartDatabase();
 		return;
+	}
+
+	// Every query takes the prefix from the config, so a new one needs its tables now.
+	if (g_CS2AConfig.database.prefix != prefix && g_CS2ADatabase.IsConnected())
+	{
+		g_CS2ADatabase.CreateSchema();
 	}
 
 	// Also how an admin gets the DB back after the reconnect loop gave up. A map change leaves the count alone.
@@ -846,7 +853,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientSettingsChanged(IServerGameClients *,
 	}
 	// A post hook, so the game has applied the new settings to the controller by now.
 	CCSPlayerController *controller = CCSPlayerController::FromSlot(slot.Get());
-	const std::string name = controller ? CS2A_StripControlChars(controller->GetPlayerName()) : std::string();
+	const std::string name = controller ? str::Trim(CS2A_StripControlChars(controller->GetPlayerName())) : std::string();
 	if (!name.empty() && player->name != name)
 	{
 		MMU_LOG_INFO("Player \"%s\" (%s) is now \"%s\".\n", player->name.c_str(), player->authid.c_str(), name.c_str());

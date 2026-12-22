@@ -55,7 +55,7 @@ void CS2APlayerManager::OnLateLoad()
 		// Never handed to us, and an empty one breaks rendered chat, ban and comm log rows and sleuth.
 		if (controller)
 		{
-			player->name = CS2A_StripControlChars(controller->GetPlayerName());
+			player->name = str::Trim(CS2A_StripControlChars(controller->GetPlayerName()));
 		}
 	}
 }

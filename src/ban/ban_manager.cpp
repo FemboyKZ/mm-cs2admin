@@ -342,20 +342,21 @@ void CS2ABanManager::InsertBan(const char *ip, const char *authid, const char *n
 	const bool ipBan = !authid || !*authid;
 	int lengthSec = (timeMinutes > 0 && timeMinutes <= INT_MAX / 60) ? timeMinutes * 60 : 0;
 	long long now = (long long)std::time(nullptr);
+	// SBPP's column is a signed int, which strict mode refuses a later end for.
+	const long long ends = std::min<long long>(now + lengthSec, INT_MAX);
 
-	std::string query =
-		str::Format("INSERT INTO %s_bans (ip, authid, name, created, ends, length, reason, aid, adminIp, sid, country, type) "
-					"VALUES ('%s', '%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %s, ' ', %d)",
-					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(ip ? ip : "").c_str(),
-					g_CS2ADatabase.Escape(authid ? authid : "").c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now, now + lengthSec,
-					lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
-					g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_ServerIdSql().c_str(), ipBan ? 1 : 0);
+	std::string query = str::Format("INSERT INTO %s_bans (ip, authid, name, created, ends, length, reason, aid, adminIp, sid, country, type) "
+									"VALUES ('%s', '%s', '%s', %lld, %lld, %d, '%s', %s, '%s', %s, ' ', %d)",
+									g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.Escape(ip ? ip : "").c_str(),
+									g_CS2ADatabase.Escape(authid ? authid : "").c_str(), g_CS2ADatabase.Escape(name ? name : "").c_str(), now, ends,
+									lengthSec, g_CS2ADatabase.Escape(reason ? reason : "").c_str(), CS2A_AdminAidSql(adminSlot).c_str(),
+									g_CS2ADatabase.Escape(CS2A_GetAdminIP(adminSlot).c_str()).c_str(), CS2A_ServerIdSql().c_str(), ipBan ? 1 : 0);
 
 	// Otherwise the kicked player walks straight back in.
 	PendingBan ban;
 	ban.authSuffix = ipBan ? "" : ExtractAuthSuffix(authid);
 	ban.ip = ipBan && ip ? ip : "";
-	ban.ends = lengthSec > 0 ? now + lengthSec : 0;
+	ban.ends = lengthSec > 0 ? ends : 0;
 	ban.reason = reason ? reason : "Banned";
 
 	const std::string note = "ban\t" + ban.authSuffix + "\t" + ban.ip + "\t" + std::to_string(ban.ends) + "\t" + ban.reason;

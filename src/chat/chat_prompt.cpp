@@ -17,7 +17,12 @@ void CS2AChatPrompts::Prompt(int slot, TextFn onText, CancelFn onCancel, bool an
 	{
 		return;
 	}
+	const CancelFn replaced = std::move(m_prompts[slot].onCancel);
 	m_prompts[slot] = {player->steamid64, Plat_FloatTime() + 60.0, std::move(onText), std::move(onCancel), anyText};
+	if (replaced)
+	{
+		replaced(slot);
+	}
 }
 
 bool CS2AChatPrompts::Waiting(int slot) const

@@ -21,6 +21,7 @@ public:
 	bool Consume(int slot, const char *message);
 	// Says so when a prompt runs out, so a late answer isn't typed into public chat unawares.
 	void Expire();
+	void OnClientDisconnect(int slot);
 
 	void HideSay(int slot);
 	// Say post-hook.

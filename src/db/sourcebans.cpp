@@ -128,6 +128,11 @@ std::string CS2A_GetAdminIP(int adminSlot)
 	return admin ? admin->ip : "";
 }
 
+std::string CS2A_LiftBound(long long bid)
+{
+	return bid != 0 ? "bid <= " + std::to_string(bid) : "created <= " + std::to_string((long long)std::time(nullptr));
+}
+
 void CS2A_LogAction(int adminSlot, const char *message, const char *title)
 {
 	MMU_LOG_INFO("%s: %s\n", g_CS2APlayerManager.GetAdminName(adminSlot).c_str(), message ? message : "");

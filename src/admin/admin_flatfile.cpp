@@ -22,6 +22,10 @@ static bool OpenConfig(const char *path, std::istringstream &out)
 	}
 
 	std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	if (text.rfind("\xEF\xBB\xBF", 0) == 0)
+	{
+		text.erase(0, 3);
+	}
 	bool inQuote = false;
 	bool inLineComment = false;
 	bool inBlock = false;
@@ -361,8 +365,8 @@ void CS2AAdminManager::LoadSimpleAdmins()
 			// Older builds read this as immunity.
 			if (AllDigits(entry.password))
 			{
-				MMU_LOG_WARN("admins_simple.ini: \"%s\" is a password for %s, as in SourceMod. For immunity write \"%s:%s\".\n",
-							 entry.password.c_str(), normalized.c_str(), entry.password.c_str(), tokens[1].c_str());
+				MMU_LOG_WARN("admins_simple.ini: the third value for %s is a password, as in SourceMod. For immunity write \"immunity:flags\".\n",
+							 normalized.c_str());
 			}
 		}
 

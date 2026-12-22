@@ -22,6 +22,10 @@ std::string CS2A_AdminAidSql(int adminSlot);
 // Get admin's IP for DB logging (returns "" for console)
 std::string CS2A_GetAdminIP(int adminSlot);
 
+// The rows a lift covers as SQL, since the queue may send it when a newer ban or block is in place.
+// Up to `bid`, else those made until now, which misses rows from a clock running ahead.
+std::string CS2A_LiftBound(long long bid);
+
 // To the server log and <prefix>_log.
 void CS2A_LogAction(int adminSlot, const char *message, const char *title = "Admin Command");
 

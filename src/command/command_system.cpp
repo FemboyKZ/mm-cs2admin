@@ -223,13 +223,12 @@ static void ConsoleCommandCallback(const CCommandContext &context, const CComman
 		return;
 	}
 
-	const char *fullName = args[0]; // e.g. "mm_who"
-	const char *cmdName = fullName;
+	std::string cmdName = str::ToLower(args[0]); // e.g. "mm_who"
 
 	// Strip "mm_" prefix
-	if (strncmp(cmdName, "mm_", 3) == 0)
+	if (cmdName.rfind("mm_", 0) == 0)
 	{
-		cmdName += 3;
+		cmdName.erase(0, 3);
 	}
 
 	const int slot = context.GetPlayerSlot().Get();
@@ -241,7 +240,7 @@ static void ConsoleCommandCallback(const CCommandContext &context, const CComman
 	}
 
 	// Not args[i], the engine tokenizer would cut a SteamID apart at its colons.
-	g_CS2ACommandSystem.DispatchConsoleLine(cmdName, args.ArgS(), slot);
+	g_CS2ACommandSystem.DispatchConsoleLine(cmdName.c_str(), args.ArgS(), slot);
 }
 
 void CS2ACommandSystem::DispatchConsoleCommand(const char *cmdName, const mmu::Args &args, int slot)

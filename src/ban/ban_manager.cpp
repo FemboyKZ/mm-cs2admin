@@ -69,7 +69,7 @@ std::function<void()> CS2ABanManager::RestorePending(const std::string &note)
 	if (kind == "unban" || kind == "unbanip")
 	{
 		std::string target;
-		std::getline(ss, target);
+		std::getline(ss, target, '\t');
 		if (!target.empty())
 		{
 			ForgetPending([&](const PendingBan &b) { return (kind == "unban" ? b.authSuffix : b.ip) == target; });
@@ -131,13 +131,14 @@ void CS2ABanManager::VerifyBan(uint64_t steamid64, const char *ip, std::function
 	}
 
 	std::string escapedIP = ip ? g_CS2ADatabase.Escape(ip) : "";
-	std::string query =
-		str::Format("SELECT reason FROM %s_bans "
-					"WHERE ((type = 0 AND %s) "
-					"OR (type = 1 AND ip = '%s')) "
-					"AND (length = '0' OR ends > %lld) "
-					"AND RemoveType IS NULL LIMIT 1",
-					g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.MatchAuth("authid", steamid64).c_str(), escapedIP.c_str(), now);
+	std::string query = str::Format("SELECT reason FROM %s_bans "
+									"WHERE ((type = 0 AND %s%s) "
+									"OR (type = 1 AND ip = '%s'%s)) "
+									"AND (length = '0' OR ends > %lld) "
+									"AND RemoveType IS NULL LIMIT 1",
+									g_CS2AConfig.database.prefix.c_str(), g_CS2ADatabase.MatchAuth("authid", steamid64).c_str(),
+									g_CS2AOfflineQueue.NotLifted("unban\t" + ownSuffix + "\t").c_str(), escapedIP.c_str(),
+									g_CS2AOfflineQueue.NotLifted("unbanip\t" + std::string(ip ? ip : "") + "\t").c_str(), now);
 
 	g_CS2ADatabase.Query(query.c_str(),
 						 [callback](ISQLQuery *result)
@@ -372,7 +373,8 @@ void CS2ABanManager::Lift(const std::string &target, const std::string &where, s
 
 	PlayerInfo *admin = g_CS2APlayerManager.Get(adminSlot);
 	const uint64_t adminId = admin ? admin->steamid64 : 0;
-	auto apply = [this, target, where, matches, note, ip, adminSlot, adminId, done](UnbanResult result)
+	// `bid` is the newest row to lift, 0 when the database wasn't asked.
+	auto apply = [this, target, where, matches, note, ip, adminSlot, adminId, done](UnbanResult result, long long bid)
 	{
 		// The console stands in for an admin who left while the check ran.
 		const int by = adminSlot < 0 || g_CS2APlayerManager.GetHeldBy(adminSlot, adminId) ? adminSlot : -1;
@@ -385,41 +387,43 @@ void CS2ABanManager::Lift(const std::string &target, const std::string &where, s
 			g_CS2AForwards.FireOnUnbanPlayer(target.c_str(), by);
 		}
 
-		// The queue may send this long after, when a newer ban can be in place.
 		const long long now = (long long)std::time(nullptr);
-		const std::string query = str::Format("UPDATE %s_bans SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
-											  "WHERE %s AND created <= %lld AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
-											  g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(by).c_str(), now, where.c_str(), now, now);
+		const std::string bound = CS2A_LiftBound(bid);
+		const std::string query =
+			str::Format("UPDATE %s_bans SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
+						"WHERE %s AND %s AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
+						g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(by).c_str(), now, where.c_str(), bound.c_str(), now);
 
 		CS2A_LogAction(by, str::Format(ip ? "Unbanned IP %s" : "Unbanned %s", target.c_str()).c_str());
 		ForgetPending(matches);
-		g_CS2AOfflineQueue.Submit(query, nullptr, note);
+		g_CS2AOfflineQueue.Submit(query, nullptr, note + "\t" + bound);
 		g_CS2ADiscord.NotifyOnText(by, ip ? "Unban IP" : "Unban", target.c_str(), nullptr, -1, nullptr, CS2ADiscord::kColorLift);
 		done(result);
 	};
 
 	if (m_pendingBans.Any(matches))
 	{
-		apply(UnbanResult::Unbanned);
+		apply(UnbanResult::Unbanned, 0);
 		return;
 	}
 	if (!g_CS2ADatabase.IsConnected())
 	{
-		apply(UnbanResult::Queued);
+		apply(UnbanResult::Queued, 0);
 		return;
 	}
 
-	const std::string query = str::Format("SELECT 1 FROM %s_bans WHERE %s AND (length = '0' OR ends > %lld) AND RemoveType IS NULL LIMIT 1",
-										  g_CS2AConfig.database.prefix.c_str(), where.c_str(), (long long)std::time(nullptr));
+	const std::string query =
+		str::Format("SELECT bid FROM %s_bans WHERE %s AND (length = '0' OR ends > %lld) AND RemoveType IS NULL ORDER BY bid DESC LIMIT 1",
+					g_CS2AConfig.database.prefix.c_str(), where.c_str(), (long long)std::time(nullptr));
 	g_CS2ADatabase.Query(query.c_str(),
 						 [apply, done](ISQLQuery *result)
 						 {
 							 // A failed check still unbans.
-							 bool found = !result;
-							 mmu::sql::ForEachRow(result, [&found](ISQLResult *) { found = true; });
-							 if (found)
+							 long long bid = 0;
+							 mmu::sql::ForEachRow(result, [&bid](ISQLResult *rs) { bid = rs->GetInt64(0); });
+							 if (!result || bid != 0)
 							 {
-								 apply(UnbanResult::Unbanned);
+								 apply(UnbanResult::Unbanned, bid);
 							 }
 							 else
 							 {

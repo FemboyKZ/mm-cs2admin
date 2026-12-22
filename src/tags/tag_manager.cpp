@@ -1,6 +1,7 @@
 #include "tag_manager.h"
 
 #include "sdk/entity/ccsplayercontroller.h"
+#include "utils/command_args.h"
 #include "utils/kv_parser.h"
 #include "utils/log.h"
 #include "utils/str.h"
@@ -181,7 +182,12 @@ namespace
 		else if (raw.match == "immunity")
 		{
 			out.match = TagMatch::Immunity;
-			out.immunity = std::atoi(raw.value.c_str());
+			// Read as 0 it would match every admin.
+			if (!mmu::ParseInt(str::Trim(raw.value), out.immunity))
+			{
+				MMU_LOG_WARN("tags.cfg: tag '%s' matches on immunity but '%s' isn't a number, skipping.\n", raw.id.c_str(), raw.value.c_str());
+				return false;
+			}
 		}
 		else
 		{

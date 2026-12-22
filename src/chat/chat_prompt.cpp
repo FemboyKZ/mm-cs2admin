@@ -58,6 +58,14 @@ void CS2AChatPrompts::Expire()
 	}
 }
 
+void CS2AChatPrompts::OnClientDisconnect(int slot)
+{
+	if (mmu::ValidSlot(slot))
+	{
+		m_prompts[slot] = {};
+	}
+}
+
 bool CS2AChatPrompts::IsChatHidden(int slot) const
 {
 	return mmu::ValidSlot(slot) && (Waiting(slot) || m_sayHidden[slot]);

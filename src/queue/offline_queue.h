@@ -23,6 +23,9 @@ public:
 	// One already sent is dropped if it fails, instead of being sent again after the writes queued behind it.
 	void Cancel(const std::function<bool(const std::string &note)> &match);
 
+	// " AND NOT (<bound>)" for each lift not written yet whose note is `prefix` and the SQL bound of the rows it covers.
+	std::string NotLifted(const std::string &prefix) const;
+
 	// Re-send entries that are not already in flight.
 	// Called periodically from GameFrame and after a (re)connect.
 	void ProcessQueue();

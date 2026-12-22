@@ -690,6 +690,7 @@ KHook::Return<void> CS2APlugin::Hook_ClientDisconnect(IServerGameClients *, CPla
 		g_CS2AForwards.FireOnClientDisconnect(slotIdx);
 	}
 	g_CS2ATagManager.OnClientDisconnect(slotIdx);
+	g_CS2APrompts.OnClientDisconnect(slotIdx);
 	g_CS2AAdminManager.ClearPlayerAdmin(slotIdx);
 	// A map change disconnects everyone with LOOPSHUTDOWN.
 	g_CS2APlayerManager.OnClientDisconnect(slotIdx, reason != NETWORK_DISCONNECT_LOOPSHUTDOWN && reason != NETWORK_DISCONNECT_SHUTDOWN);

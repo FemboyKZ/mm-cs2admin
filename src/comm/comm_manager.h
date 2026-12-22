@@ -25,7 +25,8 @@ class CS2ACommManager
 public:
 	// Check if a connecting player has active mute/gag.
 	// Called after player is connected and DB is available.
-	void VerifyComms(int slot, uint64_t steamid64);
+	// liftMissing false keeps a block that has no row.
+	void VerifyComms(int slot, uint64_t steamid64, bool liftMissing = true);
 
 	// minutes 0 is permanent, -1 a session block (no DB record, ends on disconnect).
 	// persist false skips the DB write, for web panel commands whose row already exists.
@@ -73,7 +74,7 @@ private:
 	bool Lift(int targetSlot, int type, int adminSlot, bool persist);
 
 	void InsertComm(const char *authid, const char *name, int timeMinutes, const char *reason, int adminSlot, int type);
-	void RemoveComm(const char *authid, int adminSlot, int type);
+	void RemoveComm(const char *authid, int adminSlot, int type, long long bid);
 
 	// A block from a comms row or a pending write. remaining is in seconds, 0 for permanent.
 	static void ApplyStoredBlock(int slot, int type, int remaining, const char *reason, int issuerImmunity, uint64_t issuerSteamid64);

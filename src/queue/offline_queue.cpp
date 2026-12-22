@@ -111,6 +111,19 @@ void CS2AOfflineQueue::Cancel(const std::function<bool(const std::string &note)>
 	}
 }
 
+std::string CS2AOfflineQueue::NotLifted(const std::string &prefix) const
+{
+	std::string sql;
+	for (const Entry &entry : m_entries)
+	{
+		if (entry.note.size() > prefix.size() && entry.note.compare(0, prefix.size(), prefix) == 0)
+		{
+			sql += " AND NOT (" + entry.note.substr(prefix.size()) + ")";
+		}
+	}
+	return sql;
+}
+
 void CS2AOfflineQueue::ProcessQueue()
 {
 	if (m_entries.empty() || !g_CS2ADatabase.IsConnected())

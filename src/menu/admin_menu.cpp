@@ -147,6 +147,8 @@ namespace menuflow
 	static std::vector<AdminMenuItem> BuildDurationItems(int slot, bool ban)
 	{
 		std::vector<AdminMenuItem> items;
+		auto add = [&items, slot](int minutes) { items.push_back({CS2A_FormatDuration(slot, minutes), std::to_string(minutes), false}); };
+		bool tooLong = false;
 		for (const std::string &tok : SplitCsv(g_CS2AConfig.menu.durations))
 		{
 			if (str::ToLower(tok) == "session")
@@ -158,14 +160,21 @@ namespace menuflow
 				continue;
 			}
 			int mins = CS2A_ParseDuration(tok.c_str());
-			if (mins < 0 || (ban ? mins == 0 && !g_CS2ACommandSystem.CanBanPermanently(slot) : !g_CS2ACommManager.IsAllowedLength(slot, mins)))
+			if (mins < 0 || (ban && mins == 0 && !g_CS2ACommandSystem.CanBanPermanently(slot)))
 			{
 				continue;
 			}
-			AdminMenuItem item;
-			item.text = CS2A_FormatDuration(slot, mins);
-			item.info = std::to_string(mins);
-			items.push_back(std::move(item));
+			if (!ban && !g_CS2ACommManager.IsAllowedLength(slot, mins))
+			{
+				tooLong = true;
+				continue;
+			}
+			add(mins);
+		}
+		// Every preset is over MaxMinutes.
+		if (items.empty() && tooLong)
+		{
+			add(g_CS2AConfig.comms.maxMinutes);
 		}
 		return items;
 	}

@@ -162,6 +162,7 @@ void CS2ACommManager::ApplyStoredBlock(int slot, int type, int remaining, const 
 	block.session = false;
 	block.reason = reason ? reason : "";
 	block.expires = remaining > 0 ? Plat_FloatTime() + remaining : 0.0;
+	block.bid = 0;
 	block.issuerImmunity = issuerImmunity;
 	block.issuerSteamid64 = issuerSteamid64;
 	if (!announce)
@@ -182,7 +183,7 @@ void CS2ACommManager::ApplyStoredBlock(int slot, int type, int remaining, const 
 	MMU_LOG_INFO("Player \"%s\" has active %s. Reason: %s\n", player->name.c_str(), mute ? "mute" : "gag", block.reason.c_str());
 }
 
-void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
+void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64, bool liftMissing)
 {
 	PlayerInfo *player = g_CS2APlayerManager.Get(slot);
 	if (!player)
@@ -210,25 +211,34 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 
 	const char *prefix = g_CS2AConfig.database.prefix.c_str();
 	const std::string authCond = g_CS2ADatabase.MatchAuth("c.authid", steamid64);
+	std::string notLifted;
+	for (int type : {COMM_MUTE, COMM_GAG})
+	{
+		const std::string lifted = g_CS2AOfflineQueue.NotLifted("uncomm\t" + ownSuffix + "\t" + std::to_string(type) + "\t");
+		if (!lifted.empty())
+		{
+			notLifted += " AND (c.type != " + std::to_string(type) + " OR (1 = 1" + lifted + "))";
+		}
+	}
 
 	std::string query = str::Format(
 		"SELECT (c.ends - %lld) AS remaining, c.length, c.type, c.reason, "
 		// Without IFNULL an admin with no group compares against NULL and loses their own immunity.
 		"CASE WHEN IFNULL(a.immunity, 0) >= IFNULL(g.immunity, 0) THEN IFNULL(a.immunity, 0) ELSE g.immunity END AS immunity, "
-		"c.aid, a.authid, c.adminIp, c.created "
+		"c.aid, a.authid, c.adminIp, c.created, c.bid "
 		"FROM %s_comms AS c "
 		"LEFT JOIN %s_admins AS a ON a.aid = c.aid "
 		"LEFT JOIN %s_srvgroups AS g ON g.name = a.srv_group "
 		"WHERE c.RemoveType IS NULL "
 		"AND %s "
-		"AND (c.length = '0' OR c.ends > %lld) "
+		"AND (c.length = '0' OR c.ends > %lld)%s "
 		// The loop below keeps the last row of each type, so order the strongest last: a permanent row wins, otherwise the one ending last.
 		"ORDER BY CASE WHEN c.length = '0' THEN 1 ELSE 0 END ASC, c.ends ASC",
-		now, prefix, prefix, prefix, authCond.c_str(), now);
+		now, prefix, prefix, prefix, authCond.c_str(), now, notLifted.c_str());
 
 	g_CS2ADatabase.Query(
 		query.c_str(),
-		[this, slot, steamid64, ownSuffix, generation = m_commGeneration[slot]](ISQLQuery *result)
+		[this, slot, steamid64, ownSuffix, liftMissing, generation = m_commGeneration[slot]](ISQLQuery *result)
 		{
 			PlayerInfo *player = g_CS2APlayerManager.GetHeldBy(slot, steamid64);
 			if (!player)
@@ -247,7 +257,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 				return;
 			}
 
-			bool found[2] = {};
+			long long newest[2] = {};
 			mmu::sql::ForEachRow(result,
 								 [&](ISQLResult *rs)
 								 {
@@ -279,8 +289,9 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 									 {
 										 return;
 									 }
-									 found[type - 1] = true;
 									 ApplyStoredBlock(slot, type, length == 0 ? 0 : remaining, reason, issuerImmunity, issuerSteamid64);
+									 newest[type - 1] = std::max<long long>(newest[type - 1], rs->GetInt64(9));
+									 Block(*player, type).bid = newest[type - 1];
 								 });
 
 			// A block lifted elsewhere (web panel, another server) has no row any more.
@@ -289,7 +300,7 @@ void CS2ACommManager::VerifyComms(int slot, uint64_t steamid64)
 			for (int type : {COMM_MUTE, COMM_GAG})
 			{
 				CommBlock &block = Block(*player, type);
-				if (found[type - 1] || !block.active || block.session || HasPendingComm(steamid64, type))
+				if (newest[type - 1] || !liftMissing || !block.active || block.session || HasPendingComm(steamid64, type))
 				{
 					continue;
 				}
@@ -399,7 +410,7 @@ bool CS2ACommManager::HasPendingComm(uint64_t steamid64, int type) const
 	return m_pendingComms.Any([&](const PendingComm &c) { return c.type == type && c.authSuffix == suffix; });
 }
 
-void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type)
+void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type, long long bid)
 {
 	if (!g_CS2ADatabase.IsInitialized() || !authid)
 	{
@@ -410,18 +421,18 @@ void CS2ACommManager::RemoveComm(const char *authid, int adminSlot, int type)
 	long long now = (long long)std::time(nullptr);
 	const std::string targetMatch = g_CS2ADatabase.MatchAuth("authid", std::string(authid));
 
-	// created, as in CS2ABanManager::Lift.
+	const std::string bound = CS2A_LiftBound(bid);
 	std::string query =
 		str::Format("UPDATE %s_comms SET RemovedBy = %s, RemoveType = 'U', RemovedOn = %lld "
-					"WHERE %s AND type = %d AND created <= %lld AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
-					g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now, targetMatch.c_str(), type, now, now);
+					"WHERE %s AND type = %d AND %s AND (length = '0' OR ends > %lld) AND RemoveType IS NULL",
+					g_CS2AConfig.database.prefix.c_str(), CS2A_AdminAidSql(adminSlot).c_str(), now, targetMatch.c_str(), type, bound.c_str(), now);
 
 	ForgetPending(rawSuffix, type);
 	const std::string issuerKey = IssuerKey(rawSuffix, type);
 	std::erase_if(m_issuers, [&issuerKey](const auto &entry) { return entry.first.compare(0, issuerKey.size(), issuerKey) == 0; });
 
 	// Otherwise the next reload or reconnect reads the row back and puts the block on again.
-	g_CS2AOfflineQueue.Submit(query, nullptr, "uncomm\t" + rawSuffix + "\t" + std::to_string(type));
+	g_CS2AOfflineQueue.Submit(query, nullptr, "uncomm\t" + rawSuffix + "\t" + std::to_string(type) + "\t" + bound);
 }
 
 bool CS2ACommManager::Apply(int targetSlot, int type, int minutes, const char *reason, int adminSlot, bool persist)
@@ -447,6 +458,7 @@ bool CS2ACommManager::Apply(int targetSlot, int type, int minutes, const char *r
 	block.session = session;
 	block.reason = why;
 	block.expires = minutes > 0 ? Plat_FloatTime() + minutes * 60.0 : 0.0;
+	block.bid = 0;
 	RecordIssuer(adminSlot, block);
 
 	if (persist && !session)
@@ -484,11 +496,12 @@ bool CS2ACommManager::Lift(int targetSlot, int type, int adminSlot, bool persist
 	FireLift(targetSlot, type, adminSlot);
 
 	BumpGeneration(targetSlot);
+	const long long bid = block.bid;
 	block = CommBlock();
 
 	if (persist)
 	{
-		RemoveComm(target->authid.c_str(), adminSlot, type);
+		RemoveComm(target->authid.c_str(), adminSlot, type, bid);
 	}
 
 	CS2A_LogAction(adminSlot,

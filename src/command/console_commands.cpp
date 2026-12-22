@@ -78,6 +78,11 @@ CON_COMMAND_F(sc_fw_block, "Web panel: mute/gag/silence a player (RCON)", FCVAR_
 	{
 		MMU_LOG_INFO("sc_fw_block: %s is already blocked, or a plugin refused it.\n", steamid.c_str());
 	}
+	// The panel's row has the issuer and the reason. A block sent by hand has none.
+	if (g_CS2ACommManager.ActiveBlocks(targetSlot) & type)
+	{
+		g_CS2ACommManager.VerifyComms(targetSlot, g_CS2APlayerManager.Get(targetSlot)->steamid64, false);
+	}
 }
 
 static void WebUnblock(const char *cmd, const CCommand &args, int type)

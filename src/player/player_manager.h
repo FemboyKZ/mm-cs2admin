@@ -15,6 +15,7 @@ struct CommBlock
 	// Who placed it, for the unblock immunity check. A steamid64 of 0 is the console.
 	int issuerImmunity = 0;
 	uint64_t issuerSteamid64 = 0;
+	long long bid = 0; // The newest row it came from, 0 when not read from the database
 };
 
 struct PlayerInfo : mmu::Player

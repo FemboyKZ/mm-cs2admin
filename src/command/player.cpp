@@ -1,18 +1,18 @@
-#include "command_util.h"
+#include "util.h"
 #include "weapons.h"
 
 #include "sdk/entity/ccsplayercontroller.h"
 #include "sdk/entity/ccsplayerpawn.h"
 #include "utils/str.h"
-#include "src/admin/admin_manager.h"
+#include "src/admin/manager.h"
 #include "src/config/config.h"
 #include "src/forwards/forwards.h"
-#include "src/menu/admin_menu.h"
+#include "src/menu/admin.h"
 #include "src/db/sourcebans.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 #include "src/report/report.h"
 #include "src/utils/discord_notify.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 
 #include <tier0/icvar.h>
 

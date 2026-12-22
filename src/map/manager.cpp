@@ -1,4 +1,4 @@
-#include "map_manager.h"
+#include "manager.h"
 #include "utils/str.h"
 #include "utils/log.h"
 #include "utils/maplist.h"
@@ -8,7 +8,7 @@
 #include "src/config/config.h"
 #include "src/forwards/forwards.h"
 #include "src/lang/translations.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 
 #include <algorithm>
 #include <cctype>

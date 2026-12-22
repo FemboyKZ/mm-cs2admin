@@ -1,10 +1,10 @@
-#include "command_util.h"
+#include "util.h"
 
-#include "src/admin/admin_manager.h"
+#include "src/admin/manager.h"
 #include "src/config/config.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 
 #include <tier0/icvar.h>
 

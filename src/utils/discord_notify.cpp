@@ -5,7 +5,7 @@
 #include "utils/log.h"
 #include "src/common.h"
 #include "src/config/config.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 #include "src/utils/duration.h"
 #include "version_gen.h"
 

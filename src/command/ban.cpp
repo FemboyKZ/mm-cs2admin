@@ -1,13 +1,13 @@
-#include "command_util.h"
+#include "util.h"
 
-#include "src/admin/admin_manager.h"
-#include "src/ban/ban_manager.h"
+#include "src/admin/manager.h"
+#include "src/ban/manager.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
-#include "src/menu/admin_menu.h"
-#include "src/player/player_manager.h"
+#include "src/menu/admin.h"
+#include "src/player/manager.h"
 #include "src/utils/duration.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 
 using namespace cmdutil;
 using namespace menuflow;

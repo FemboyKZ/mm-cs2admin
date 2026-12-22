@@ -2,7 +2,7 @@
 #define _INCLUDE_CS2A_COMMAND_UTIL_H_
 
 #include "interfaces/cs2admin/ics2admin.h"
-#include "src/command/command_system.h"
+#include "src/command/system.h"
 #include "src/command/target.h"
 
 #include <string>

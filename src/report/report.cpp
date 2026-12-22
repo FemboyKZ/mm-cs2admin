@@ -5,9 +5,9 @@
 #include "src/db/database.h"
 #include "src/db/sourcebans.h"
 #include "src/forwards/forwards.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 #include "src/utils/discord_notify.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 
 #include <ctime>
 #include <iterator>

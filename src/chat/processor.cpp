@@ -1,4 +1,4 @@
-#include "chat_processor.h"
+#include "processor.h"
 
 #include "utils/chat_colors.h"
 #include "sdk/entity/ccsplayercontroller.h"
@@ -7,10 +7,10 @@
 
 #include "src/compat/foreign_plugins.h"
 #include "src/config/config.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 #include "src/lang/translations.h"
-#include "src/tags/tag_manager.h"
-#include "src/utils/print_utils.h"
+#include "src/tags/manager.h"
+#include "src/utils/print.h"
 
 #include <networksystem/inetworkmessages.h>
 #include <networksystem/inetworkserializer.h>

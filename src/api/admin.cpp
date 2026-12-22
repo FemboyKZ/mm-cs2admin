@@ -1,11 +1,11 @@
-#include "admin_api.h"
+#include "admin.h"
 
 #include "interfaces/cs2admin/ics2admin.h"
-#include "src/admin/admin_manager.h"
-#include "src/ban/ban_manager.h"
-#include "src/chat/chat_prompt.h"
-#include "src/comm/comm_manager.h"
-#include "src/player/player_manager.h"
+#include "src/admin/manager.h"
+#include "src/ban/manager.h"
+#include "src/chat/prompt.h"
+#include "src/comm/manager.h"
+#include "src/player/manager.h"
 
 class CS2AdminAPI : public ICS2Admin
 {

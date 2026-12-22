@@ -4,7 +4,7 @@
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 
 #include "interfaces/sql_mm/sql_mm.h"
 

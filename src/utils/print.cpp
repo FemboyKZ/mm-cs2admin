@@ -1,9 +1,9 @@
-#include "print_utils.h"
+#include "print.h"
 #include "src/common.h"
 #include "src/config/config.h"
-#include "src/admin/admin_manager.h"
+#include "src/admin/manager.h"
 #include "src/lang/translations.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 
 #include "game/print.h"
 

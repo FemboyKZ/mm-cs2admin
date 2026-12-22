@@ -1,4 +1,4 @@
-#include "admin_manager.h"
+#include "manager.h"
 #include "utils/log.h"
 #include "src/common.h"
 #include "src/utils/replace_file.h"

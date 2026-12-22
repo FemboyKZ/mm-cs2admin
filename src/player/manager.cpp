@@ -1,4 +1,4 @@
-#include "player_manager.h"
+#include "manager.h"
 #include "src/lang/translations.h"
 #include "sdk/entity/ccsplayercontroller.h"
 #include "sdk/schema.h"

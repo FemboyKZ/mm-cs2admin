@@ -2,9 +2,9 @@
 #include "src/forwards/forwards.h"
 #include "utils/chat_command.h"
 #include "utils/log.h"
-#include "src/player/player_manager.h"
-#include "src/comm/comm_manager.h"
-#include "src/command/command_system.h"
+#include "src/player/manager.h"
+#include "src/comm/manager.h"
+#include "src/command/system.h"
 #include "src/cs2admin.h"
 
 // Console commands (server-side)

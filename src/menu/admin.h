@@ -1,7 +1,7 @@
 #ifndef _INCLUDE_CS2A_ADMIN_MENU_H_
 #define _INCLUDE_CS2A_ADMIN_MENU_H_
 
-#include "src/map/map_manager.h"
+#include "src/map/manager.h"
 
 #include <string>
 #include <vector>

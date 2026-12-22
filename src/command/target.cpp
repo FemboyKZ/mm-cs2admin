@@ -2,8 +2,8 @@
 
 #include "game/target.h"
 #include "src/lang/translations.h"
-#include "src/player/player_manager.h"
-#include "src/utils/print_utils.h"
+#include "src/player/manager.h"
+#include "src/utils/print.h"
 
 static TargetResult FindTargets(int callerSlot, const char *pattern, mmu::TargetMode mode)
 {

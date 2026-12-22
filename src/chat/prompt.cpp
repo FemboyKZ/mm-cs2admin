@@ -1,11 +1,11 @@
-#include "chat_prompt.h"
+#include "prompt.h"
 
 #include "utils/str.h"
 
-#include "src/command/command_system.h"
+#include "src/command/system.h"
 #include "src/config/config.h"
-#include "src/player/player_manager.h"
-#include "src/utils/print_utils.h"
+#include "src/player/manager.h"
+#include "src/utils/print.h"
 
 CS2AChatPrompts g_CS2APrompts;
 

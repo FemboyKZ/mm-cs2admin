@@ -1,8 +1,8 @@
-#include "offline_queue.h"
+#include "offline.h"
 #include "utils/log.h"
 #include "src/common.h"
 #include "src/db/database.h"
-#include "src/utils/print_utils.h"
+#include "src/utils/print.h"
 #include "src/utils/replace_file.h"
 
 #include "interfaces/sql_mm/sql_mm.h"

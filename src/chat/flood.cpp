@@ -1,10 +1,10 @@
-#include "chat_flood.h"
+#include "flood.h"
 
-#include "src/admin/admin_manager.h"
-#include "src/comm/comm_manager.h"
+#include "src/admin/manager.h"
+#include "src/comm/manager.h"
 #include "src/config/config.h"
-#include "src/player/player_manager.h"
-#include "src/utils/print_utils.h"
+#include "src/player/manager.h"
+#include "src/utils/print.h"
 
 bool CS2A_BlockChatFlood(int slot)
 {

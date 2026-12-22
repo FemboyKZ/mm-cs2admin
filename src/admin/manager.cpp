@@ -1,11 +1,11 @@
-#include "admin_manager.h"
+#include "manager.h"
 #include "utils/log.h"
 #include "utils/str.h"
 #include "src/common.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 
 #include <algorithm>
 #include <iterator>
@@ -131,8 +131,8 @@ void CS2AAdminManager::MergeInto(AdminGroup &into, const AdminGroup &from)
 	}
 }
 
-// Flat file loading is in admin_flatfile.cpp
-// Database loading is in admin_db.cpp
+// Flat file loading is in flatfile.cpp
+// Database loading is in db.cpp
 
 void CS2AAdminManager::ReloadAdmins()
 {

@@ -1,4 +1,4 @@
-#include "tag_manager.h"
+#include "manager.h"
 
 #include "sdk/entity/ccsplayercontroller.h"
 #include "utils/command_args.h"
@@ -6,12 +6,12 @@
 #include "utils/log.h"
 #include "utils/str.h"
 
-#include "src/admin/admin_manager.h"
+#include "src/admin/manager.h"
 #include "src/compat/foreign_plugins.h"
 #include "src/config/config.h"
 #include "src/db/database.h"
 #include "src/forwards/forwards.h"
-#include "src/player/player_manager.h"
+#include "src/player/manager.h"
 
 #include "interfaces/cs2kz/ics2kz.h"
 #include "interfaces/sql_mm/sql_mm.h"
